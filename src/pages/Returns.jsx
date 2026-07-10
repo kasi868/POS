@@ -1,0 +1,719 @@
+import { useCallback, useMemo, useState } from 'react';
+import { Returns, Invoices, ApiError } from '../lib/api';
+import { useAuth, ROLES } from '../lib/auth';
+import { money, rupees, dateStr, qty as fmtQty, invoiceTotal } from '../lib/format';
+import { useToast } from '../components/Toast';
+import { useAsync } from '../lib/useAsync';
+import { Page } from '../components/Shell';
+import {
+  Panel,
+  Button,
+  Input,
+  Pill,
+  Empty,
+  Loading,
+  ErrorBox,
+  EndpointBar,
+} from '../components/ui';
+
+/** Mirrors VALID_TRANSITIONS in app/services/returns.py */
+const STAGES = ['submitted', 'verified', 'approved', 'reversal_generated', 'completed'];
+const NEXT = {
+  submitted: 'verified',
+  verified: 'approved',
+  approved: null, // -> use POST /process
+};
+
+export default function ReturnsPage() {
+  const { user } = useAuth();
+  const [selected, setSelected] = useState(null);
+
+  const list = useAsync(() => Returns.list({ limit: 50 }), []);
+
+  const refreshAll = useCallback(async () => {
+    const rows = await list.reload();
+    if (selected) {
+      const fresh = rows?.find?.((r) => r.id === selected.id);
+      if (fresh) setSelected(fresh);
+    }
+  }, [list, selected]);
+
+  return (
+    <Page title="Return & Reversal" subtitle="Main Branch · Returns desk" chip={selected?.return_number}>
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_460px]">
+        <div className="min-w-0 space-y-4">
+          {selected ? (
+            <ReturnDetail
+              ret={selected}
+              onBack={() => setSelected(null)}
+              onChanged={refreshAll}
+            />
+          ) : (
+            <ReturnList list={list} onSelect={setSelected} />
+          )}
+        </div>
+
+        <div className="space-y-4">
+          {user.role === ROLES.SP ? (
+            <NewReturn onCreated={async (r) => { await list.reload(); setSelected(r); }} />
+          ) : (
+            <Panel className="p-6">
+              <p className="text-[10.5px] font-semibold tracking-[0.12em] text-mute">
+                RAISE A RETURN
+              </p>
+              <p className="mt-3 text-[13px] leading-relaxed text-dim">
+                Only a Sales Person may submit a return at the counter. Managers
+                verify, approve, and process.
+              </p>
+              <div className="mt-4 rounded-ctl border border-hair bg-raised p-3">
+                <p className="font-mono text-[10.5px] text-mute">
+                  POST /returns → requires role sales_person
+                </p>
+              </div>
+            </Panel>
+          )}
+
+          <LifecycleLegend />
+        </div>
+      </div>
+    </Page>
+  );
+}
+
+/* ------------------------------------------------------------------ list */
+function ReturnList({ list, onSelect }) {
+  if (list.loading && !list.data) return <Loading label="Loading returns…" />;
+  if (list.error) return <ErrorBox error={list.error} onRetry={list.reload} />;
+
+  const rows = list.data ?? [];
+  if (!rows.length) {
+    return (
+      <Panel>
+        <Empty icon="↺" title="No returns yet" sub="Submitted returns appear here." />
+      </Panel>
+    );
+  }
+
+  return (
+    <>
+      <Panel className="overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-4">
+          <span className="text-[11px] font-semibold tracking-[0.12em] text-mute">
+            RETURNS
+          </span>
+          <span className="font-mono text-[11px] text-amber">{rows.length}</span>
+        </div>
+        <table className="w-full border-t border-hairsoft">
+          <thead>
+            <tr className="text-[9.5px] font-semibold tracking-wider text-mute">
+              <th className="px-5 py-3 text-left">RETURN</th>
+              <th className="py-3 text-left">DATE</th>
+              <th className="py-3 text-center">ITEMS</th>
+              <th className="py-3 text-right">REFUND</th>
+              <th className="px-5 py-3 text-right">STATUS</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr
+                key={r.id}
+                onClick={() => onSelect(r)}
+                className={`cursor-pointer border-t border-hairsoft transition hover:bg-raised ${
+                  i % 2 ? 'bg-raised/40' : ''
+                }`}
+              >
+                <td className="px-5 py-3.5">
+                  <p className="font-mono text-[13px] font-medium text-bone">
+                    {r.return_number}
+                  </p>
+                  <p className="text-[10.5px] text-mute">
+                    invoice #{r.original_invoice_id}
+                  </p>
+                </td>
+                <td className="py-3.5 text-[12px] text-dim">{dateStr(r.return_date)}</td>
+                <td className="py-3.5 text-center font-mono text-[13px] text-dim">
+                  {r.items?.length ?? 0}
+                </td>
+                <td className="py-3.5 text-right font-mono text-[13.5px] font-semibold text-bone">
+                  {rupees(r.refund_amount)}
+                </td>
+                <td className="px-5 py-3.5 text-right">
+                  <StatusPill status={r.status} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Panel>
+      <EndpointBar tags={[{ method: 'GET', path: '/returns' }]} />
+    </>
+  );
+}
+
+function StatusPill({ status }) {
+  const tone =
+    status === 'completed'
+      ? 'ok'
+      : status === 'rejected'
+      ? 'danger'
+      : status === 'approved'
+      ? 'amber'
+      : 'info';
+  return <Pill tone={tone}>{status.replace(/_/g, ' ').toUpperCase()}</Pill>;
+}
+
+/* ---------------------------------------------------------------- detail */
+function ReturnDetail({ ret, onBack, onChanged }) {
+  const { user } = useAuth();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const [interState, setInterState] = useState(false);
+
+  const orig = useAsync(() => Invoices.get(ret.original_invoice_id), [ret.original_invoice_id]);
+  const rev = useAsync(
+    () => (ret.reversal_invoice_id ? Invoices.get(ret.reversal_invoice_id) : Promise.resolve(null)),
+    [ret.reversal_invoice_id],
+  );
+
+  const canAdvance = user.role === ROLES.BM || user.role === ROLES.SM;
+  const canProcess = user.role === ROLES.BM;
+  const next = NEXT[ret.status];
+
+  async function advance(status) {
+    setBusy(true);
+    try {
+      await Returns.setStatus(ret.id, status);
+      toast.ok(`Moved to ${status}`);
+      await onChanged();
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function process() {
+    setBusy(true);
+    try {
+      const r = await Returns.process(ret.id, interState);
+      toast.ok(`Reversal generated · refund ${rupees(r.refund_amount)}`);
+      await onChanged();
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const stageIdx = STAGES.indexOf(ret.status);
+
+  return (
+    <div className="space-y-4">
+      <button
+        onClick={onBack}
+        className="flex items-center gap-2 text-[12px] text-mute transition hover:text-bone"
+      >
+        ← All returns
+      </button>
+
+      {/* stepper */}
+      <Panel className="p-5">
+        <div className="flex items-baseline justify-between">
+          <span className="text-[10.5px] font-semibold tracking-[0.12em] text-mute">
+            RETURN LIFECYCLE
+          </span>
+          <span className="font-mono text-[11.5px] text-dim">{ret.return_number}</span>
+        </div>
+
+        {ret.status === 'rejected' ? (
+          <div className="mt-5 rounded-ctl border border-danger/40 bg-danger/10 px-4 py-3 text-[13px] text-danger">
+            This return was rejected. No reversal was generated.
+          </div>
+        ) : (
+          <div className="mt-6 flex items-start">
+            {STAGES.map((s, i) => {
+              const done = i < stageIdx;
+              const active = i === stageIdx;
+              return (
+                <div key={s} className="flex flex-1 flex-col items-center last:flex-none">
+                  <div className="flex w-full items-center">
+                    {i > 0 && (
+                      <div
+                        className={`h-0.5 flex-1 ${
+                          i <= stageIdx ? 'bg-ok' : 'border-t border-dashed border-hair'
+                        }`}
+                      />
+                    )}
+                    <div
+                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[12px] font-bold ${
+                        done
+                          ? 'bg-ok text-[#0E1A10]'
+                          : active
+                          ? 'bg-amber text-[#1A1206]'
+                          : 'border border-hair bg-raised text-mute'
+                      }`}
+                    >
+                      {done ? '✓' : i + 1}
+                    </div>
+                    {i < STAGES.length - 1 && (
+                      <div
+                        className={`h-0.5 flex-1 ${
+                          i < stageIdx ? 'bg-ok' : 'border-t border-dashed border-hair'
+                        }`}
+                      />
+                    )}
+                  </div>
+                  <span
+                    className={`mt-2 text-center text-[8.5px] font-semibold tracking-wide ${
+                      i <= stageIdx ? 'text-bone' : 'text-mute'
+                    }`}
+                  >
+                    {s.replace(/_/g, ' ').toUpperCase()}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Panel>
+      <EndpointBar tags={[{ method: 'PATCH', path: '/returns/{id}/status' }]} />
+
+      {/* invoices */}
+      {orig.loading ? (
+        <Loading label="Loading invoice…" />
+      ) : orig.data ? (
+        <InvoiceCard invoice={orig.data} kind="original" />
+      ) : null}
+
+      <div className="flex items-center justify-center gap-3 py-0.5 font-mono text-[10px] text-mute">
+        <span>original never mutated</span>
+        <span className="text-danger">↓</span>
+        <span>reversal issued instead</span>
+      </div>
+
+      {rev.data ? (
+        <InvoiceCard invoice={rev.data} kind="reversal" linked={ret.original_invoice_id} />
+      ) : (
+        <Panel className="border-dashed p-5 text-center">
+          <p className="text-[13px] text-mute">
+            No reversal invoice yet — it is generated when the return is processed.
+          </p>
+        </Panel>
+      )}
+
+      {/* items */}
+      <Panel className="overflow-hidden">
+        <div className="px-5 py-4 text-[10.5px] font-semibold tracking-[0.12em] text-mute">
+          RETURNED ITEMS
+        </div>
+        <table className="w-full border-t border-hairsoft">
+          <thead>
+            <tr className="text-[9px] font-semibold tracking-wider text-mute">
+              <th className="px-5 py-2.5 text-left">PRODUCT</th>
+              <th className="py-2.5 text-center">QTY</th>
+              <th className="py-2.5 text-right">RATE</th>
+              <th className="py-2.5 text-center">DAMAGE</th>
+              <th className="px-5 py-2.5 text-right">REFUND</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(ret.items ?? []).map((it, i) => (
+              <tr key={it.id} className={`border-t border-hairsoft ${i % 2 ? 'bg-raised/40' : ''}`}>
+                <td className="px-5 py-3 font-mono text-[12.5px] text-bone">#{it.product_id}</td>
+                <td className="py-3 text-center font-mono text-[13px] text-dim">
+                  {fmtQty(it.quantity)}
+                </td>
+                <td className="py-3 text-right font-mono text-[13px] text-dim">
+                  {money(it.rate)}
+                </td>
+                <td className="py-3 text-center">
+                  {it.damage_type ? <Pill tone="danger">{it.damage_type}</Pill> : '—'}
+                </td>
+                <td className="px-5 py-3 text-right font-mono text-[13.5px] font-semibold text-bone">
+                  {money(it.line_refund)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Panel>
+
+      {/* actions */}
+      <Panel className="p-5">
+        <div className="flex items-end justify-between">
+          <div>
+            <p className="text-[10.5px] font-semibold tracking-[0.12em] text-mute">
+              REFUND DUE
+            </p>
+            <p className="mt-1 font-mono text-[11px] text-mute">
+              {ret.resolution} · {ret.refund_method || 'cash'}
+            </p>
+          </div>
+          <p className="font-mono text-[27px] font-bold text-danger">
+            {rupees(ret.refund_amount)}
+          </p>
+        </div>
+
+        {ret.status === 'completed' ? (
+          <div className="mt-4 rounded-ctl border border-ok/40 bg-ok/10 px-4 py-3 text-center text-[13px] text-ok">
+            ✓ Processed — reversal invoice generated, stock quarantined, refund recorded
+          </div>
+        ) : ret.status === 'rejected' ? null : (
+          <div className="mt-5 space-y-3">
+            {ret.status === 'approved' && canProcess && (
+              <button
+                onClick={() => setInterState((v) => !v)}
+                className="flex w-full items-center justify-between rounded-ctl border border-hair bg-raised px-3 py-2"
+              >
+                <span className="text-[11px] text-dim">
+                  {interState ? 'Inter-state (IGST)' : 'Intra-state (CGST + SGST)'}
+                </span>
+                <span className={`h-4 w-8 rounded-full ${interState ? 'bg-amber' : 'bg-hair'}`} />
+              </button>
+            )}
+
+            <div className="flex gap-2">
+              {next && canAdvance && (
+                <Button onClick={() => advance(next)} loading={busy} className="flex-1 py-2.5">
+                  Mark {next}
+                </Button>
+              )}
+              {ret.status === 'approved' && canProcess && (
+                <Button onClick={process} loading={busy} className="flex-1 py-2.5">
+                  PROCESS RETURN
+                </Button>
+              )}
+              {canAdvance && ret.status !== 'approved' && (
+                <Button
+                  variant="danger"
+                  onClick={() => advance('rejected')}
+                  disabled={busy}
+                  className="px-4 py-2.5"
+                >
+                  Reject
+                </Button>
+              )}
+            </div>
+
+            {!canAdvance && (
+              <p className="text-center font-mono text-[10.5px] text-mute">
+                managers advance the lifecycle
+              </p>
+            )}
+            {ret.status === 'approved' && !canProcess && (
+              <p className="text-center font-mono text-[10.5px] text-amber">
+                only a Branch Manager may process the reversal
+              </p>
+            )}
+          </div>
+        )}
+      </Panel>
+      <EndpointBar tags={[{ method: 'POST', path: '/returns/{id}/process' }]} />
+    </div>
+  );
+}
+
+function InvoiceCard({ invoice, kind, linked }) {
+  const reversal = kind === 'reversal';
+  return (
+    <Panel className={`relative overflow-hidden p-5 ${reversal ? 'border-danger bg-danger/[0.05]' : ''}`}>
+      <span
+        className={`absolute inset-y-0 left-0 w-[3px] ${reversal ? 'bg-danger' : 'bg-mute/50'}`}
+      />
+      <div className="flex items-start justify-between">
+        <div>
+          <div className="flex items-center gap-3">
+            <span
+              className={`text-[10px] font-semibold tracking-[0.11em] ${
+                reversal ? 'text-danger' : 'text-mute'
+              }`}
+            >
+              {reversal ? 'REVERSAL INVOICE' : 'ORIGINAL INVOICE'}
+            </span>
+            <Pill tone={reversal ? 'danger' : 'mute'}>
+              {reversal ? 'is_reverse = TRUE' : 'IMMUTABLE'}
+            </Pill>
+          </div>
+          <p className="mt-2 font-mono text-[19px] font-semibold text-bone">
+            {invoice.invoice_number}
+          </p>
+          <p className="mt-1 text-[11.5px] text-mute">
+            {reversal ? (
+              <span className="font-mono">linked_invoice_id → #{linked}</span>
+            ) : (
+              invoice.party_name
+            )}
+          </p>
+        </div>
+        <div className="text-right">
+          <p
+            className={`font-mono text-[22px] font-bold ${
+              reversal ? 'text-danger' : 'text-dim'
+            }`}
+          >
+            {reversal ? '−' : ''}
+            {rupees(invoiceTotal(invoice))}
+          </p>
+          <div className="mt-2 flex justify-end">
+            <Pill tone={reversal ? 'danger' : 'ok'}>{invoice.status.toUpperCase()}</Pill>
+          </div>
+        </div>
+      </div>
+    </Panel>
+  );
+}
+
+/* ------------------------------------------------------------- new return */
+function NewReturn({ onCreated }) {
+  const toast = useToast();
+  const [invNo, setInvNo] = useState('');
+  const [invoice, setInvoice] = useState(null);
+  const [looking, setLooking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [reason, setReason] = useState('');
+  const [rows, setRows] = useState([]); // {product_id, quantity, rate, gst_rate, damage_type}
+
+  const damage = useAsync(() => Returns.damageTypes(), []);
+  const types = damage.data?.damage_types ?? [];
+
+  const total = useMemo(
+    () => rows.reduce((s, r) => s + Number(r.rate || 0) * Number(r.quantity || 0), 0),
+    [rows],
+  );
+
+  async function lookup(e) {
+    e.preventDefault();
+    if (!invNo.trim()) return;
+    setLooking(true);
+    try {
+      const inv = await Invoices.byNumber(invNo.trim());
+      if (inv.is_reverse) {
+        toast.error('Cannot return against a reversal invoice');
+        return;
+      }
+      setInvoice(inv);
+      setRows([{ product_id: '', quantity: 1, rate: '', gst_rate: 5, damage_type: types[0] || 'other' }]);
+    } catch (e2) {
+      toast.error(e2 instanceof ApiError && e2.status === 404 ? 'Invoice not found' : e2.message);
+    } finally {
+      setLooking(false);
+    }
+  }
+
+  function patch(i, k, v) {
+    setRows((rs) => rs.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
+  }
+
+  async function submit() {
+    if (!invoice || !rows.length) return;
+    const bad = rows.find((r) => !r.product_id || !r.rate || Number(r.quantity) <= 0);
+    if (bad) {
+      toast.error('Each line needs a product id, quantity and rate');
+      return;
+    }
+    setBusy(true);
+    try {
+      const r = await Returns.submit({
+        original_invoice_id: invoice.id,
+        reason: reason || undefined,
+        resolution: 'refund',
+        refund_method: 'cash',
+        items: rows.map((x) => ({
+          product_id: Number(x.product_id),
+          quantity: Number(x.quantity),
+          rate: String(x.rate),
+          discount: '0',
+          gst_rate: String(x.gst_rate),
+          damage_type: x.damage_type,
+        })),
+      });
+      toast.ok(`Return ${r.return_number} submitted`);
+      setInvoice(null);
+      setInvNo('');
+      setRows([]);
+      setReason('');
+      onCreated(r);
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <Panel className="p-5">
+        <p className="text-[10.5px] font-semibold tracking-[0.12em] text-mute">
+          RAISE A RETURN
+        </p>
+
+        <form onSubmit={lookup} className="mt-3 flex gap-2">
+          <Input
+            mono
+            placeholder="INV-20260709-0038"
+            value={invNo}
+            onChange={(e) => setInvNo(e.target.value)}
+          />
+          <Button variant="secondary" type="submit" className="px-4" loading={looking}>
+            Find
+          </Button>
+        </form>
+
+        {invoice && (
+          <>
+            <div className="mt-4 rounded-ctl border border-hair bg-raised p-3">
+              <div className="flex justify-between">
+                <span className="font-mono text-[12px] text-bone">{invoice.invoice_number}</span>
+                <span className="font-mono text-[12px] text-dim">
+                  {rupees(invoiceTotal(invoice))}
+                </span>
+              </div>
+              <p className="mt-1 text-[10.5px] text-mute">
+                {invoice.party_name} · {dateStr(invoice.date)}
+              </p>
+            </div>
+
+            <div className="mt-4 space-y-3">
+              {rows.map((r, i) => (
+                <div key={i} className="rounded-ctl border border-hair bg-raised p-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-semibold tracking-wide text-mute">
+                      LINE {i + 1}
+                    </span>
+                    {rows.length > 1 && (
+                      <button
+                        onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))}
+                        className="text-mute hover:text-danger"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                  <div className="mt-2 grid grid-cols-3 gap-2">
+                    <Input
+                      mono
+                      placeholder="prod id"
+                      value={r.product_id}
+                      onChange={(e) => patch(i, 'product_id', e.target.value)}
+                    />
+                    <Input
+                      mono
+                      type="number"
+                      min="1"
+                      placeholder="qty"
+                      value={r.quantity}
+                      onChange={(e) => patch(i, 'quantity', e.target.value)}
+                    />
+                    <Input
+                      mono
+                      placeholder="rate"
+                      value={r.rate}
+                      onChange={(e) => patch(i, 'rate', e.target.value)}
+                    />
+                  </div>
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    <select
+                      value={r.gst_rate}
+                      onChange={(e) => patch(i, 'gst_rate', e.target.value)}
+                      className="rounded-ctl border border-hair bg-ground px-2 py-2 font-mono text-[12px] text-bone"
+                    >
+                      {[0, 5, 12, 18, 28].map((g) => (
+                        <option key={g} value={g}>
+                          GST {g}%
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={r.damage_type}
+                      onChange={(e) => patch(i, 'damage_type', e.target.value)}
+                      className="rounded-ctl border border-hair bg-ground px-2 py-2 text-[12px] text-bone"
+                    >
+                      {types.map((t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              ))}
+
+              <Button
+                variant="secondary"
+                className="w-full py-2"
+                onClick={() =>
+                  setRows((rs) => [
+                    ...rs,
+                    { product_id: '', quantity: 1, rate: '', gst_rate: 5, damage_type: types[0] || 'other' },
+                  ])
+                }
+              >
+                + Add line
+              </Button>
+
+              <Input
+                placeholder="Reason (optional)"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+              />
+
+              <div className="flex items-center justify-between rounded-ctl border border-danger/35 bg-danger/10 px-4 py-3">
+                <span className="text-[11px] text-mute">Est. refund (pre-tax)</span>
+                <span className="font-mono text-[16px] font-bold text-danger">
+                  {rupees(total)}
+                </span>
+              </div>
+
+              <Button onClick={submit} loading={busy} className="w-full py-3">
+                Submit Return
+              </Button>
+            </div>
+          </>
+        )}
+      </Panel>
+      <EndpointBar
+        tags={[
+          { method: 'POST', path: '/returns' },
+          { method: 'GET', path: '/returns/damage-types' },
+        ]}
+      />
+    </>
+  );
+}
+
+function LifecycleLegend() {
+  return (
+    <Panel className="p-5">
+      <p className="text-[10.5px] font-semibold tracking-[0.12em] text-mute">
+        AUTO-PROCESSING
+      </p>
+      <p className="mt-2 text-[11px] text-mute">
+        What <span className="font-mono text-dim">POST /returns/{'{id}'}/process</span> does,
+        atomically:
+      </p>
+      <ol className="mt-4 space-y-3">
+        {[
+          ['Reversal invoice generated', 'is_reverse=TRUE · linked to original', 'text-danger'],
+          ['Stock → damaged_inventory', 'disposition = quarantined', 'text-amber'],
+          ['Refund payment recorded', 'direction = out', 'text-ok'],
+          ['Return marked completed', 'transition locked', 'text-mute'],
+        ].map(([t, s, c], i) => (
+          <li key={t} className="flex gap-3">
+            <span
+              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-current/40 bg-current/10 text-[11px] font-bold ${c}`}
+            >
+              {i + 1}
+            </span>
+            <div>
+              <p className="text-[12.5px] text-bone">{t}</p>
+              <p className="font-mono text-[10px] text-mute">{s}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+      <p className="mt-4 border-t border-hairsoft pt-3 font-mono text-[10px] text-mute">
+        requires status = approved · Branch Manager only
+      </p>
+    </Panel>
+  );
+}

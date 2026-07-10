@@ -7,13 +7,17 @@ import { useAsync } from '../lib/useAsync';
 import { money, rupees, dateStr, timeStr, invoiceTotal, methodLabel } from '../lib/format';
 import { Page } from '../components/Shell';
 import {
+  STORE_CONFIG,
+  storeBranchLabel,
+  storeGstinLabel,
+} from '../config/storeConfig';
+import {
   Panel,
   Pill,
   Button,
   Loading,
   ErrorBox,
   Empty,
-  EndpointBar,
 } from '../components/ui';
 
 export default function InvoicesPage() {
@@ -23,7 +27,7 @@ export default function InvoicesPage() {
   return (
     <Page
       title={selected ? 'Invoice Detail' : 'Invoices'}
-      subtitle="Main Branch · Sales"
+      subtitle={storeBranchLabel()}
       chip={selected?.invoice_number}
     >
       {selected ? (
@@ -105,7 +109,6 @@ function List({ list, onSelect }) {
           </tbody>
         </table>
       </Panel>
-      <EndpointBar tags={[{ method: 'GET', path: '/invoices' }]} />
       {user.role === ROLES.SP && (
         <p className="font-mono text-[10px] text-mute">
           scoped server-side — you see only your own invoices
@@ -160,7 +163,6 @@ function Detail({ invoice, onBack }) {
               />
             </div>
           </Panel>
-          <EndpointBar tags={[{ method: 'GET', path: '/invoices/{id}' }]} />
 
           <Panel className="p-6">
             <span className="text-[10.5px] font-semibold tracking-[0.12em] text-mute">
@@ -218,7 +220,6 @@ function Detail({ invoice, onBack }) {
                   </div>
                 )}
               </Panel>
-              <EndpointBar tags={[{ method: 'GET', path: '/invoices/{id}/payments' }]} />
             </div>
           )}
         </div>
@@ -253,12 +254,6 @@ function Line({ label, value, faded }) {
   );
 }
 
-const STORE = {
-  name: 'DEMO RETAIL',
-  branch: 'Main Branch, Kukatpally',
-  gstin: 'GSTIN 27AAAAA0000A1Z5',
-};
-
 function invoiceLines(invoice) {
   const rows = invoice?.lines || invoice?.items || invoice?.order_items || invoice?.products;
   return Array.isArray(rows) ? rows : [];
@@ -284,7 +279,7 @@ function lineTotal(line) {
   return line.line_total ?? line.total ?? Number(lineRate(line)) * Number(lineQty(line));
 }
 
-function Receipt({ invoice, total }) {
+function Receipt({ invoice, total, store = STORE_CONFIG }) {
   const barcodeRef = useRef(null);
 
   useEffect(() => {
@@ -302,9 +297,13 @@ function Receipt({ invoice, total }) {
 
   return (
     <div className="rounded-t bg-[#F7F3EA] px-5 pb-6 pt-6 text-[#1A1712] shadow-lg print:shadow-none">
-      <p className="text-center text-[15px] font-bold tracking-[0.16em]">{STORE.name}</p>
-      <p className="mt-1 text-center text-[9px] text-[#7A7267]">{STORE.branch}</p>
-      <p className="text-center font-mono text-[9px] text-[#7A7267]">{STORE.gstin}</p>
+      <p className="text-center text-[15px] font-bold tracking-[0.16em]">{store.name}</p>
+      {storeBranchLabel(store) && (
+        <p className="mt-1 text-center text-[9px] text-[#7A7267]">{storeBranchLabel(store)}</p>
+      )}
+      {storeGstinLabel(store) && (
+        <p className="text-center font-mono text-[9px] text-[#7A7267]">{storeGstinLabel(store)}</p>
+      )}
 
       <div className="my-3 border-t border-dashed border-[#D8D0C2]" />
 
@@ -358,9 +357,7 @@ function Receipt({ invoice, total }) {
       <div className="mt-5 flex justify-center overflow-hidden">
         <svg ref={barcodeRef} className="max-w-full" />
       </div>
-      <p className="mt-2 text-center text-[8px] text-[#7A7267]">
-        Thank you for shopping with us · Returns within 7 days
-      </p>
+      <p className="mt-2 text-center text-[8px] text-[#7A7267]">{store.receiptFooter}</p>
       <p className="mt-1 text-center text-[8px] text-[#7A7267]">
         Computer Generated Invoice
       </p>
@@ -385,12 +382,12 @@ function ReceiptItems({ invoice }) {
           <div className="font-semibold text-[#1A1712]">{lineName(line)}</div>
           <div className="mt-0.5 flex justify-between text-[#7A7267]">
             <span>
-              Qty: {lineQty(line)} x ₹{money(lineRate(line))}
+              Qty: {lineQty(line)} x {rupees(lineRate(line))}
             </span>
             <span>GST {lineGst(line)}%</span>
           </div>
           <div className="mt-0.5 text-right font-semibold text-[#1A1712]">
-            Total ₹{money(lineTotal(line))}
+            Total {rupees(lineTotal(line))}
           </div>
         </div>
       ))}
@@ -479,16 +476,16 @@ function receiptStyles() {
   `;
 }
 
-function PrintableReceipt({ invoice }) {
+function PrintableReceipt({ invoice, store = STORE_CONFIG }) {
   const total = invoiceTotal(invoice);
   const rows = invoiceLines(invoice);
 
   return (
     <main className="receipt">
       <div className="center">
-        <div className="store">{STORE.name}</div>
-        <div className="muted">{STORE.branch}</div>
-        <div className="mono muted">{STORE.gstin}</div>
+        <div className="store">{store.name}</div>
+        {storeBranchLabel(store) && <div className="muted">{storeBranchLabel(store)}</div>}
+        {storeGstinLabel(store) && <div className="mono muted">{storeGstinLabel(store)}</div>}
       </div>
 
       <div className="rule" />
@@ -520,10 +517,10 @@ function PrintableReceipt({ invoice }) {
           <div className="item" key={line.id || line.order_item_id || index}>
             <div className="item-name">{lineName(line)}</div>
             <div className="item-line">
-              <span>Qty: {lineQty(line)} x ₹{money(lineRate(line))}</span>
+              <span>Qty: {lineQty(line)} x {rupees(lineRate(line))}</span>
               <span>GST {lineGst(line)}%</span>
             </div>
-            <div className="item-total">Total ₹{money(lineTotal(line))}</div>
+            <div className="item-total">Total {rupees(lineTotal(line))}</div>
           </div>
         ))
       ) : (
@@ -555,9 +552,8 @@ function PrintableReceipt({ invoice }) {
       </div>
 
       <div className="footer">
-        <div>Thank you for shopping with us</div>
-        <div>Returns within 7 days</div>
-        <div>Computer Generated Invoice</div>
+        <div>{store.name}</div>
+        <div>{store.receiptFooter}</div>
       </div>
     </main>
   );
@@ -567,7 +563,7 @@ async function printReceipt(invoice) {
   const win = window.open('', '_blank', 'width=420,height=720');
   if (!win) return;
 
-  const html = renderToStaticMarkup(<PrintableReceipt invoice={invoice} />);
+  const html = renderToStaticMarkup(<PrintableReceipt invoice={invoice} store={STORE_CONFIG} />);
 
   win.document.open();
   win.document.write(`

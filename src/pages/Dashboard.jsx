@@ -1,9 +1,10 @@
 import { useNavigate } from 'react-router-dom';
-import { useAuth, ROLES } from '../lib/auth';
-import { Reports, Catalog, Staff } from '../lib/api';
+import { useAuth, ROLES, ROLE_LABEL } from '../lib/auth';
+import { Reports, Catalog } from '../lib/api';
 import { useAsync } from '../lib/useAsync';
 import { rupees, compactRupees, money, stockOnHand, methodLabel } from '../lib/format';
 import { Page } from '../components/Shell';
+import { storeBranchLabel } from '../config/storeConfig';
 import {
   Panel,
   Pill,
@@ -11,7 +12,6 @@ import {
   Loading,
   ErrorBox,
   Empty,
-  EndpointBar,
   Button,
 } from '../components/ui';
 
@@ -60,7 +60,7 @@ function BranchManager() {
   const d = dash.data;
 
   return (
-    <Page title="Branch Dashboard" subtitle="Main Branch · Live">
+    <Page title="Branch Dashboard" subtitle={storeBranchLabel()}>
       {dash.error && <ErrorBox error={dash.error} onRetry={dash.reload} />}
 
       {d && (
@@ -82,28 +82,24 @@ function BranchManager() {
             <Stat
               label="TEAM"
               value={`${d.sales_managers}/${d.sales_persons}`}
-              sub="managers / sales persons"
+              sub={`${ROLE_LABEL[ROLES.SM].toLowerCase()}s / ${ROLE_LABEL[ROLES.SP].toLowerCase()}s`}
               accent="violet"
             />
           </div>
-          <EndpointBar className="mt-3" tags={[{ method: 'GET', path: '/dashboard/branch-manager' }]} />
         </>
       )}
 
       <div className="mt-6 grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_420px]">
         <div className="min-w-0 space-y-3">
           <RevenueByStaff data={rev.data} loading={rev.loading} error={rev.error} onRetry={rev.reload} />
-          <EndpointBar tags={[{ method: 'GET', path: '/reports/revenue' }]} />
         </div>
 
         <div className="space-y-5">
           <div className="space-y-3">
             <PaymentSplit data={pay.data} loading={pay.loading} />
-            <EndpointBar tags={[{ method: 'GET', path: '/payments/summary' }]} />
           </div>
           <div className="space-y-3">
             <LowStock data={low.data} loading={low.loading} />
-            <EndpointBar tags={[{ method: 'GET', path: '/inventory/low-stock' }]} />
           </div>
         </div>
       </div>
@@ -129,7 +125,7 @@ function RevenueByStaff({ data, loading, error, onRetry }) {
     <Panel className="p-5">
       <div className="flex items-baseline justify-between">
         <span className="text-[10.5px] font-semibold tracking-[0.12em] text-mute">
-          REVENUE BY SALES PERSON
+          REVENUE BY {ROLE_LABEL[ROLES.SP].toUpperCase()}
         </span>
         <span className="font-mono text-[10px] text-mute">all time</span>
       </div>
@@ -245,13 +241,12 @@ function LowStock({ data, loading }) {
 /* --------------------------------------------------------- sales manager */
 function SalesManager() {
   const dash = useAsync(() => Reports.smDashboard(), []);
-  const team = useAsync(() => Staff.list({ limit: 50 }), []);
 
   if (dash.loading && !dash.data) return <Page title="Team Dashboard"><Loading /></Page>;
   const d = dash.data;
 
   return (
-    <Page title="Team Dashboard" subtitle="Your Sales Persons">
+    <Page title="Team Dashboard" subtitle={`Your ${ROLE_LABEL[ROLES.SP]}s`}>
       {dash.error && <ErrorBox error={dash.error} onRetry={dash.reload} />}
 
       {d && (
@@ -277,13 +272,16 @@ function SalesManager() {
             />
             <Stat label="RETURNS" value={d.returns} sub="team total" accent="danger" />
           </div>
-          <EndpointBar className="mt-3" tags={[{ method: 'GET', path: '/dashboard/sales-manager' }]} />
         </>
       )}
 
       <div className="mt-6 space-y-3">
-        <TeamTable rows={team.data} loading={team.loading} />
-        <EndpointBar tags={[{ method: 'GET', path: '/staff' }]} />
+        <Panel>
+          <div className="p-6">
+            <p className="text-[13px] font-medium text-bone">Team listing unavailable</p>
+            <p className="mt-1 text-[12px] text-mute">Staff management endpoints are disabled in this frontend.</p>
+          </div>
+        </Panel>
       </div>
     </Page>
   );
@@ -293,12 +291,12 @@ function TeamTable({ rows, loading }) {
   if (loading && !rows) return <Panel className="p-6"><Loading /></Panel>;
   const list = rows ?? [];
   if (!list.length) {
-    return <Panel><Empty icon="◎" title="No team members" sub="Create a Sales Person to begin." /></Panel>;
+    return <Panel><Empty icon="◎" title="No team members" sub={`Create a ${ROLE_LABEL[ROLES.SP]} to begin.`} /></Panel>;
   }
   return (
     <Panel className="overflow-hidden">
       <div className="px-5 py-4 text-[10.5px] font-semibold tracking-[0.12em] text-mute">
-        YOUR SALES PERSONS
+        YOUR {ROLE_LABEL[ROLES.SP].toUpperCase()}S
       </div>
       <table className="w-full border-t border-hairsoft">
         <tbody>
@@ -343,8 +341,6 @@ function SalesPerson() {
             <Stat label="TODAY'S REVENUE" value={compactRupees(d.today_revenue)} accent="amber" />
             <Stat label="LIFETIME INVOICES" value={d.invoice_count} accent="info" />
           </div>
-          <EndpointBar className="mt-3" tags={[{ method: 'GET', path: '/dashboard/sales-person' }]} />
-
           <Panel className="mt-6 p-8 text-center">
             <p className="text-[15px] font-medium text-bone">Ready for the next customer</p>
             <p className="mt-1 text-[12px] text-mute">Head to the counter to start a bill.</p>

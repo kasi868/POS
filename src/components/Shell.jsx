@@ -1,23 +1,16 @@
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useEffect, useRef, useState } from 'react';
-import { useAuth, ROLES, ROLE_LABEL } from '../lib/auth';
+import { useAuth, ROLE_LABEL } from '../lib/auth';
+import { DATE_FORMAT, APP_NAME } from '../config/appConfig';
+import { NAV_CONFIG } from '../config/navConfig';
 import { Avatar } from './ui';
-
-const NAV = [
-  { to: '/billing', label: 'Billing', glyph: '▤', roles: [ROLES.SP] },
-  { to: '/returns', label: 'Returns', glyph: '↺', roles: [ROLES.BM, ROLES.SM, ROLES.SP] },
-  { to: '/products', label: 'Products', glyph: '◫', roles: [ROLES.BM, ROLES.SM, ROLES.SP] },
-  { to: '/staff', label: 'Staff', glyph: '◎', roles: [ROLES.BM, ROLES.SM] },
-  { to: '/invoices', label: 'Invoices', glyph: '⎘', roles: [ROLES.BM, ROLES.SM, ROLES.SP] },
-  { to: '/dashboard', label: 'Reports', glyph: '◪', roles: [ROLES.BM, ROLES.SM, ROLES.SP] },
-];
 
 function Sidebar() {
   const { user, logout } = useAuth();
   const nav = useNavigate();
   const profileRef = useRef(null);
   const [profileOpen, setProfileOpen] = useState(false);
-  const items = NAV.filter((n) => n.roles.includes(user?.role));
+  const items = NAV_CONFIG.filter((n) => n.roles.includes(user?.role));
 
   useEffect(() => {
     if (!profileOpen) return undefined;
@@ -47,7 +40,7 @@ function Sidebar() {
   return (
     <aside className="fixed inset-y-0 left-0 z-20 flex w-[84px] flex-col items-center border-r border-hair bg-surface">
       <div className="mt-6 flex h-8 w-8 items-center justify-center rounded-lg bg-amber font-bold text-[#1A1206]">
-        P
+        {APP_NAME.charAt(0).toUpperCase()}
       </div>
 
       <nav className="mt-8 flex flex-1 flex-col gap-2">
@@ -141,19 +134,11 @@ function Clock() {
     <>
       <div className="rounded-md border border-hair bg-raised px-3 py-1.5">
         <span className="font-mono text-[11px] text-dim">
-          {now.toLocaleDateString('en-IN', {
-            day: '2-digit',
-            month: 'short',
-            year: 'numeric',
-          })}
+          {now.toLocaleDateString(DATE_FORMAT.locale, DATE_FORMAT.date)}
         </span>
       </div>
       <span className="font-mono text-[13px] font-semibold text-amber">
-        {now.toLocaleTimeString('en-IN', {
-          hour: '2-digit',
-          minute: '2-digit',
-          hour12: false,
-        })}
+        {now.toLocaleTimeString(DATE_FORMAT.locale, DATE_FORMAT.time)}
       </span>
     </>
   );

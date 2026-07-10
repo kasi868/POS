@@ -11,6 +11,23 @@ const WEB_PORT = 5199; // static server that ALSO proxies /api -> API_PORT (same
 const procs = [];
 const FAIL = [];
 
+const E2E = {
+  bmCode: process.env.E2E_BM_CODE,
+  bmPassword: process.env.E2E_BM_PASSWORD,
+  spCode: process.env.E2E_SP_CODE,
+  spPassword: process.env.E2E_SP_PASSWORD,
+  productBarcode: process.env.E2E_PRODUCT_BARCODE,
+  productName: process.env.E2E_PRODUCT_NAME,
+  productSku: process.env.E2E_PRODUCT_SKU,
+  productId: process.env.E2E_PRODUCT_ID,
+  productRate: process.env.E2E_PRODUCT_RATE,
+  receiptStoreName: process.env.E2E_STORE_NAME,
+};
+
+for (const [key, value] of Object.entries(E2E)) {
+  if (!value) throw new Error(`Missing ${key} environment value for E2E`);
+}
+
 function ck(name, cond, extra = '') {
   console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${extra !== '' ? `  [${extra}]` : ''}`);
   if (!cond) FAIL.push(name);
@@ -124,12 +141,8 @@ function shutdown() {
   await page.goto(BASE, { waitUntil: 'networkidle' });
   ck('redirects to /login', page.url().includes('/login'), page.url());
 
-  // demo autofill button
-  await page.click('text=BM001');
-  ck('autofill fills code', (await page.inputValue('input[placeholder="BM001"]')) === 'BM001');
-
-  // sign in as Sales Person instead
-  await page.click('text=SP001');
+  await page.fill('input[placeholder="Employee code"]', E2E.spCode);
+  await page.fill('input[type="password"]', E2E.spPassword);
   await page.click('button[type=submit]');
   await page.waitForURL('**/billing', { timeout: 15000 });
   ck('SP lands on /billing', page.url().includes('/billing'));
@@ -138,10 +151,10 @@ function shutdown() {
 
   /* ------------------------------------------------------- 2. scan flow */
   const scan = page.locator('input[placeholder="Scan or type barcode"]');
-  await scan.fill('8901234567890');
+  await scan.fill(E2E.productBarcode);
   await scan.press('Enter');
-  await page.waitForSelector('text=Milk 500ml', { timeout: 10000 });
-  ck('scan adds line', await page.isVisible('text=Milk 500ml'));
+  await page.waitForSelector(`text=${E2E.productName}`, { timeout: 10000 });
+  ck('scan adds line', await page.isVisible(`text=${E2E.productName}`));
 
   // totals: 1 x 50 @5% => 52.50
   await page.waitForTimeout(500);
@@ -188,18 +201,18 @@ function shutdown() {
   await page.click(`text=${invNo}`);
   await page.waitForSelector('text=TAX BREAKDOWN', { timeout: 10000 });
   ck('invoice detail opens', await page.isVisible('text=IMMUTABLE'));
-  ck('receipt renders', await page.isVisible('text=DEMO RETAIL'));
+  ck('receipt renders', await page.isVisible(`text=${E2E.receiptStoreName}`));
 
   /* ------------------------------------------------- 7. SP submits return */
   await page.goto(`${BASE}/returns`, { waitUntil: 'networkidle' });
   await page.waitForSelector('text=RAISE A RETURN', { timeout: 10000 });
-  await page.fill('input[placeholder="INV-20260709-0038"]', invNo);
+  await page.fill('input[placeholder="Invoice number"]', invNo);
   await page.click('button:has-text("Find")');
   await page.waitForSelector('text=LINE 1', { timeout: 10000 });
   ck('return form opens for invoice', true);
 
-  await page.fill('input[placeholder="prod id"]', '1');
-  await page.fill('input[placeholder="rate"]', '50');
+  await page.fill('input[placeholder="prod id"]', E2E.productId);
+  await page.fill('input[placeholder="rate"]', E2E.productRate);
   await page.click('button:has-text("Submit Return")');
   await page.waitForSelector('text=RETURN LIFECYCLE', { timeout: 15000 });
   const bodyTxt = await page.textContent('body');
@@ -212,7 +225,8 @@ function shutdown() {
   await page.waitForURL('**/login', { timeout: 10000 });
   ck('logout returns to /login', page.url().includes('/login'));
 
-  await page.click('text=BM001');
+  await page.fill('input[placeholder="Employee code"]', E2E.bmCode);
+  await page.fill('input[type="password"]', E2E.bmPassword);
   await page.click('button[type=submit]');
   await page.waitForURL('**/dashboard', { timeout: 15000 });
   ck('BM lands on /dashboard', page.url().includes('/dashboard'));
@@ -252,8 +266,8 @@ function shutdown() {
 
   /* ------------------------------------------------------- 11. products */
   await page.goto(`${BASE}/products`, { waitUntil: 'networkidle' });
-  await page.waitForSelector('text=Milk 500ml', { timeout: 10000 });
-  ck('products render', await page.isVisible('text=SKU-MILK'));
+  await page.waitForSelector(`text=${E2E.productName}`, { timeout: 10000 });
+  ck('products render', await page.isVisible(`text=${E2E.productSku}`));
   await page.fill('input[placeholder="Search by name or SKU…"]', 'zzzz');
   await page.waitForTimeout(900);
   ck('empty search state', await page.isVisible('text=/Nothing matches/'));

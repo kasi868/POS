@@ -2,10 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import JsBarcode from 'jsbarcode';
 import { Billing, Customers, ApiError } from '../lib/api';
-import { money, rupees, qty as fmtQty, methodLabel } from '../lib/format';
+import { money, rupees, qty as fmtQty, methodLabel, dateStr } from '../lib/format';
 import { useToast } from '../components/Toast';
 import { Page } from '../components/Shell';
 import { useAuth } from '../lib/auth';
+import {
+  STORE_CONFIG,
+  storeAddressLabel,
+  storeBranchLabel,
+  storeGstinLabel,
+} from '../config/storeConfig';
 import {
   Panel,
   Button,
@@ -14,7 +20,6 @@ import {
   Avatar,
   Spinner,
   Empty,
-  EndpointBar,
   ErrorBox,
 } from '../components/ui';
 
@@ -33,13 +38,6 @@ const EMPTY_TOTALS = {
   sgst: '0.00',
   igst: '0.00',
   grand_total: '0.00',
-};
-
-const STORE_INFO = {
-  name: 'POS - Demo Retail',
-  branch: 'Main Branch · Register 02',
-  address: 'Main Branch, Kukatpally, Hyderabad',
-  gstin: 'GSTIN: 27AAAAA0000A1Z5',
 };
 
 export default function BillingPage() {
@@ -259,7 +257,7 @@ export default function BillingPage() {
   return (
     <Page
       title="Billing Counter"
-      subtitle="Main Branch · Register 02"
+      subtitle={storeBranchLabel()}
       chip={order?.order_number}
     >
       <div className="hidden" aria-hidden="true">
@@ -269,6 +267,7 @@ export default function BillingPage() {
             lines={lines}
             totals={totals}
             customer={customer}
+            store={STORE_CONFIG}
           />
         )}
       </div>
@@ -318,10 +317,6 @@ export default function BillingPage() {
               )}
             </div>
           </form>
-          <EndpointBar
-            tags={[{ method: 'POST', path: '/pos/cart/{id}/scan' }]}
-          />
-
           <Panel className="overflow-hidden">
             <div className="flex items-center gap-3 px-5 pb-3 pt-4">
               <span className="text-[11px] font-semibold tracking-[0.12em] text-mute">
@@ -433,12 +428,6 @@ export default function BillingPage() {
             </div>
           </Panel>
 
-          <EndpointBar
-            tags={[
-              { method: 'PATCH', path: '/pos/cart/{id}/items/{item_id}' },
-              { method: 'DELETE', path: '/pos/cart/{id}/items/{item_id}' },
-            ]}
-          />
         </div>
 
         {/* ------------------------------------------------ right column */}
@@ -586,12 +575,6 @@ export default function BillingPage() {
             )}
           </Panel>
 
-          <EndpointBar
-            tags={[
-              { method: 'GET', path: '/pos/cart/{id}/totals' },
-              { method: 'POST', path: '/pos/cart/{id}/checkout' },
-            ]}
-          />
         </div>
       </div>
     </Page>
@@ -649,12 +632,8 @@ function printDateTime(invoice) {
   const d = new Date(raw);
   const safe = Number.isNaN(+d) ? new Date() : d;
   return {
-    date: safe.toLocaleDateString('en-IN', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    }),
-    time: safe.toLocaleTimeString('en-IN', {
+    date: dateStr(safe.toISOString()),
+    time: safe.toLocaleTimeString(undefined, {
       hour: '2-digit',
       minute: '2-digit',
       second: '2-digit',
@@ -838,6 +817,7 @@ async function printInvoice({ invoice, lines, totals, customer }) {
       lines={lines}
       totals={totals}
       customer={customer}
+      store={STORE_CONFIG}
     />,
   );
 
@@ -891,7 +871,7 @@ async function printInvoice({ invoice, lines, totals, customer }) {
   printWindow.onafterprint = () => printWindow.close();
 }
 
-function PrintableInvoice({ invoice, lines = [], totals = EMPTY_TOTALS, customer }) {
+function PrintableInvoice({ invoice, lines = [], totals = EMPTY_TOTALS, customer, store = STORE_CONFIG }) {
   const issued = printDateTime(invoice);
   const billedTo = invoiceCustomer(invoice, customer);
   const grandTotal =
@@ -905,11 +885,11 @@ function PrintableInvoice({ invoice, lines = [], totals = EMPTY_TOTALS, customer
     <main className="invoice">
       <header className="invoice-header">
         <section>
-          <h1 className="store-name">{STORE_INFO.name}</h1>
+          <h1 className="store-name">{store.name}</h1>
           <div className="store-meta">
-            <p>{STORE_INFO.branch}</p>
-            <p>{STORE_INFO.address}</p>
-            <p>{STORE_INFO.gstin}</p>
+            {storeBranchLabel(store) && <p>{storeBranchLabel(store)}</p>}
+            {storeAddressLabel(store) && <p>{storeAddressLabel(store)}</p>}
+            {storeGstinLabel(store) && <p>{storeGstinLabel(store)}</p>}
           </div>
         </section>
         <section className="invoice-meta">
@@ -986,9 +966,9 @@ function PrintableInvoice({ invoice, lines = [], totals = EMPTY_TOTALS, customer
       </section>
 
       <footer className="footer">
-        <strong>Thank you for shopping with us.</strong>
+        <strong>{store.name}</strong>
         <div>Computer Generated Invoice</div>
-        <div>Please retain this invoice for returns, exchanges, and warranty claims.</div>
+        <div>{store.receiptFooter}</div>
       </footer>
     </main>
   );

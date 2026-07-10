@@ -11,7 +11,6 @@ import {
   Loading,
   ErrorBox,
   Empty,
-  EndpointBar,
 } from '../components/ui';
 
 export default function ProductsPage() {
@@ -109,12 +108,6 @@ export default function ProductsPage() {
               </tbody>
             </table>
           </Panel>
-          <EndpointBar
-            tags={[
-              { method: 'GET', path: '/products' },
-              { method: 'GET', path: '/inventory/low-stock' },
-            ]}
-          />
         </div>
       )}
     </Page>

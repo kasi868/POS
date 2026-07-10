@@ -7,9 +7,11 @@
  * - Normalizes FastAPI's error shapes into a plain `ApiError` with `.message`.
  */
 
-const API_ORIGIN = 'http://192.168.29.189:8001';
-const BASE = `${API_ORIGIN}/api/v1`;
-const REQUEST_TIMEOUT_MS = 15000;
+import { API_CONFIG } from '../config/appConfig';
+import { ERROR_MESSAGES } from '../constants/messages';
+
+const BASE = `${API_CONFIG.baseUrl}${API_CONFIG.versionPath}`;
+const REQUEST_TIMEOUT_MS = API_CONFIG.requestTimeoutMs;
 const NETWORK_RETRY_DELAYS = [600, 1400, 3000];
 
 const KEY_ACCESS = 'pos.access';
@@ -78,7 +80,7 @@ let refreshing = null;
 
 async function doRefresh() {
   const rt = tokens.refresh;
-  if (!rt) throw new ApiError('Session expired', 401);
+  if (!rt) throw new ApiError(ERROR_MESSAGES.SESSION_EXPIRED, 401);
 
   // NOTE: the backend declares `refresh_token` as a bare query param,
   // so it must go in the query string, not the JSON body.
@@ -88,7 +90,7 @@ async function doRefresh() {
   );
   if (!res.ok) {
     tokens.clear();
-    throw new ApiError('Session expired', 401);
+    throw new ApiError(ERROR_MESSAGES.SESSION_EXPIRED, 401);
   }
   const data = await res.json();
   tokens.set(data);
@@ -111,12 +113,12 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = REQUEST_TIMEOUT_M
     return await fetch(url, { ...options, signal: controller.signal });
   } catch (err) {
     if (err?.name === 'AbortError') {
-      throw new ApiError('Server took too long to respond. Retrying…', 0, null, 'TIMEOUT');
+      throw new ApiError(ERROR_MESSAGES.TIMEOUT, 0, null, 'TIMEOUT');
     }
     if (navigator.onLine === false) {
-      throw new ApiError('Connection lost. Reconnecting…', 0, null, 'NETWORK_ERROR');
+      throw new ApiError(ERROR_MESSAGES.OFFLINE, 0, null, 'NETWORK_ERROR');
     }
-    throw new ApiError('Unable to reach the POS server. Retrying…', 0, null, 'NETWORK_ERROR');
+    throw new ApiError(ERROR_MESSAGES.NETWORK, 0, null, 'NETWORK_ERROR');
   } finally {
     clearTimeout(timeout);
   }
@@ -183,7 +185,7 @@ async function request(path, opts = {}) {
       }
       tokens.clear();
       window.dispatchEvent(new CustomEvent('pos:logout'));
-      throw new ApiError('Session expired — please sign in again', 401);
+      throw new ApiError(ERROR_MESSAGES.SIGN_IN_AGAIN, 401);
     }
   }
 
@@ -234,11 +236,11 @@ export const Staff = {
   get: (id) => api.get(`/staff/${id}`),
   create: (payload) => api.post('/staff', payload),
   update: (id, payload) => api.put(`/staff/${id}`, payload),
-  setStatus: (id, active) => api.patch(`/staff/${id}/status`, undefined, { active }),
+  setStatus: (id, is_active) => api.patch(`/staff/${id}/status`, { is_active }),
   resetPassword: (id, new_password) =>
     api.post(`/staff/${id}/reset-password`, undefined, { new_password }),
-  remove: (id) => api.del(`/staff/${id}`),
   report: (id) => api.get(`/staff/${id}/report`),
+  remove: (id) => api.del(`/staff/${id}`),
 };
 
 export const Catalog = {

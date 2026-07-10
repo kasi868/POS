@@ -4,7 +4,16 @@
  * format for display.
  */
 
-const inr = new Intl.NumberFormat('en-IN', {
+import { CURRENCY, DATE_FORMAT } from '../config/appConfig';
+
+const moneyFormatter = new Intl.NumberFormat(CURRENCY.locale, {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+const currencyFormatter = new Intl.NumberFormat(CURRENCY.locale, {
+  style: 'currency',
+  currency: CURRENCY.code,
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
@@ -14,23 +23,28 @@ export function money(v) {
   if (v === null || v === undefined || v === '') return '0.00';
   const n = typeof v === 'string' ? Number(v) : v;
   if (!Number.isFinite(n)) return String(v);
-  return inr.format(n);
+  return moneyFormatter.format(n);
 }
 
-/** "1876.44" -> "₹1,876.44" */
-export function rupees(v) {
-  const s = money(v);
-  return s.startsWith('-') ? `-₹${s.slice(1)}` : `₹${s}`;
+export function formatCurrency(v) {
+  if (v === null || v === undefined || v === '') return currencyFormatter.format(0);
+  const n = typeof v === 'string' ? Number(v) : v;
+  if (!Number.isFinite(n)) return String(v);
+  return currencyFormatter.format(n);
 }
 
-/** Compact for KPI cards: 233650 -> "₹2.34L" */
-export function compactRupees(v) {
+export const rupees = formatCurrency;
+
+export function compactCurrency(v) {
   const n = Number(v) || 0;
-  if (n >= 1e7) return `₹${(n / 1e7).toFixed(2)}Cr`;
-  if (n >= 1e5) return `₹${(n / 1e5).toFixed(2)}L`;
-  if (n >= 1e3) return `₹${(n / 1e3).toFixed(1)}k`;
-  return rupees(n);
+  const symbol = CURRENCY.symbol;
+  if (n >= 1e7) return `${symbol}${(n / 1e7).toFixed(2)}Cr`;
+  if (n >= 1e5) return `${symbol}${(n / 1e5).toFixed(2)}L`;
+  if (n >= 1e3) return `${symbol}${(n / 1e3).toFixed(1)}k`;
+  return formatCurrency(n);
 }
+
+export const compactRupees = compactCurrency;
 
 /** Strip trailing zeros from a quantity: "2.000" -> "2" */
 export function qty(v) {
@@ -48,22 +62,14 @@ export function dateStr(iso) {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(+d)) return String(iso);
-  return d.toLocaleDateString('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
+  return d.toLocaleDateString(DATE_FORMAT.locale, DATE_FORMAT.date);
 }
 
 export function timeStr(iso) {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(+d)) return '—';
-  return d.toLocaleTimeString('en-IN', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
+  return d.toLocaleTimeString(DATE_FORMAT.locale, DATE_FORMAT.time);
 }
 
 export function initials(name = '') {

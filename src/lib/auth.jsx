@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, useCallback } from 'react';
 import { Auth, tokens, isNetworkError } from './api';
+import { STATUS_MESSAGES } from '../constants/messages';
 
 export const ROLES = {
   BM: 'branch_manager',
@@ -18,7 +19,7 @@ const AuthCtx = createContext(null);
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [booting, setBooting] = useState(true);
-  const [bootMessage, setBootMessage] = useState('Restoring session…');
+  const [bootMessage, setBootMessage] = useState(STATUS_MESSAGES.RESTORING_SESSION);
 
   const logout = useCallback(() => {
     tokens.clear();
@@ -56,7 +57,9 @@ export function AuthProvider({ children }) {
       let attempt = 0;
       while (alive) {
         try {
-          setBootMessage(attempt ? 'Reconnecting to POS server…' : 'Restoring session…');
+          setBootMessage(
+            attempt ? STATUS_MESSAGES.RECONNECTING : STATUS_MESSAGES.RESTORING_SESSION,
+          );
           const me = await Auth.me();
           if (alive) {
             setUser(me);

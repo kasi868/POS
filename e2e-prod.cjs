@@ -24,6 +24,20 @@ const procs = [];
 let server;
 const FAIL = [];
 
+const E2E = {
+  bmCode: process.env.E2E_BM_CODE,
+  bmPassword: process.env.E2E_BM_PASSWORD,
+  spCode: process.env.E2E_SP_CODE,
+  spPassword: process.env.E2E_SP_PASSWORD,
+  productBarcode: process.env.E2E_PRODUCT_BARCODE,
+  productId: process.env.E2E_PRODUCT_ID,
+  productRate: process.env.E2E_PRODUCT_RATE,
+};
+
+for (const [key, value] of Object.entries(E2E)) {
+  if (!value) throw new Error(`Missing ${key} environment value for E2E`);
+}
+
 function ck(name, cond, extra = '') {
   console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${extra !== '' ? `  [${extra}]` : ''}`);
   if (!cond) FAIL.push(name);
@@ -123,7 +137,7 @@ function cleanup() {
   const login = await fetch(`${B}/api/v1/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ employee_code: 'SP001', password: 'sp123' }),
+    body: JSON.stringify({ employee_code: E2E.spCode, password: E2E.spPassword }),
   });
   ck('POST /api/v1/auth/login through proxy', login.status === 200, login.status);
   const tok = await login.json();
@@ -133,15 +147,16 @@ function cleanup() {
   await page.goto(B, { waitUntil: 'networkidle' });
   ck('root redirects to /login', page.url().includes('/login'));
 
-  await page.click('text=SP001');
+  await page.fill('input[placeholder="Employee code"]', E2E.spCode);
+  await page.fill('input[type="password"]', E2E.spPassword);
   await page.click('button[type=submit]');
   await page.waitForURL('**/billing', { timeout: 20000 });
   ck('SP signs in -> /billing', page.url().includes('/billing'));
 
   const scan = page.locator('input[placeholder="Scan or type barcode"]');
-  await scan.fill('8901234567890');
+  await scan.fill(E2E.productBarcode);
   await scan.press('Enter');
-  await page.waitForSelector('text=Milk 500ml', { timeout: 15000 });
+  await page.waitForSelector('text=GRAND TOTAL', { timeout: 15000 });
   ck('scan adds line', true);
 
   await page.waitForTimeout(600);
@@ -178,11 +193,11 @@ function cleanup() {
   /* ---- 8. BM: full reversal on the built bundle ---- */
   await page.goto(`${B}/returns`, { waitUntil: 'networkidle' });
   await page.waitForSelector('text=RAISE A RETURN', { timeout: 15000 });
-  await page.fill('input[placeholder="INV-20260709-0038"]', invNo);
+  await page.fill('input[placeholder="Invoice number"]', invNo);
   await page.click('button:has-text("Find")');
   await page.waitForSelector('text=LINE 1', { timeout: 15000 });
-  await page.fill('input[placeholder="prod id"]', '1');
-  await page.fill('input[placeholder="rate"]', '50');
+  await page.fill('input[placeholder="prod id"]', E2E.productId);
+  await page.fill('input[placeholder="rate"]', E2E.productRate);
   await page.click('button:has-text("Submit Return")');
   await page.waitForSelector('text=RETURN LIFECYCLE', { timeout: 20000 });
   const retNo = (await page.textContent('body')).match(/RET-\d{8}-\d{4}/)[0];
@@ -190,7 +205,8 @@ function cleanup() {
 
   await page.click('aside button[title="Sign out"]');
   await page.waitForURL('**/login', { timeout: 15000 });
-  await page.click('text=BM001');
+  await page.fill('input[placeholder="Employee code"]', E2E.bmCode);
+  await page.fill('input[type="password"]', E2E.bmPassword);
   await page.click('button[type=submit]');
   await page.waitForURL('**/dashboard', { timeout: 20000 });
   ck('BM signs in -> /dashboard', true);

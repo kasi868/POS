@@ -1,10 +1,11 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Returns, Invoices, ApiError } from '../lib/api';
-import { useAuth, ROLES } from '../lib/auth';
+import { useAuth, ROLES, ROLE_LABEL } from '../lib/auth';
 import { money, rupees, dateStr, qty as fmtQty, invoiceTotal } from '../lib/format';
 import { useToast } from '../components/Toast';
 import { useAsync } from '../lib/useAsync';
 import { Page } from '../components/Shell';
+import { storeBranchLabel } from '../config/storeConfig';
 import {
   Panel,
   Button,
@@ -13,7 +14,6 @@ import {
   Empty,
   Loading,
   ErrorBox,
-  EndpointBar,
 } from '../components/ui';
 
 /** Mirrors VALID_TRANSITIONS in app/services/returns.py */
@@ -39,7 +39,7 @@ export default function ReturnsPage() {
   }, [list, selected]);
 
   return (
-    <Page title="Return & Reversal" subtitle="Main Branch · Returns desk" chip={selected?.return_number}>
+    <Page title="Return & Reversal" subtitle={storeBranchLabel()} chip={selected?.return_number}>
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_460px]">
         <div className="min-w-0 space-y-4">
           {selected ? (
@@ -62,7 +62,7 @@ export default function ReturnsPage() {
                 RAISE A RETURN
               </p>
               <p className="mt-3 text-[13px] leading-relaxed text-dim">
-                Only a Sales Person may submit a return at the counter. Managers
+                Only a {ROLE_LABEL[ROLES.SP]} may submit a return at the counter. Managers
                 verify, approve, and process.
               </p>
               <div className="mt-4 rounded-ctl border border-hair bg-raised p-3">
@@ -145,7 +145,6 @@ function ReturnList({ list, onSelect }) {
           </tbody>
         </table>
       </Panel>
-      <EndpointBar tags={[{ method: 'GET', path: '/returns' }]} />
     </>
   );
 }
@@ -276,7 +275,6 @@ function ReturnDetail({ ret, onBack, onChanged }) {
           </div>
         )}
       </Panel>
-      <EndpointBar tags={[{ method: 'PATCH', path: '/returns/{id}/status' }]} />
 
       {/* invoices */}
       {orig.loading ? (
@@ -402,13 +400,12 @@ function ReturnDetail({ ret, onBack, onChanged }) {
             )}
             {ret.status === 'approved' && !canProcess && (
               <p className="text-center font-mono text-[10.5px] text-amber">
-                only a Branch Manager may process the reversal
+                only a {ROLE_LABEL[ROLES.BM]} may process the reversal
               </p>
             )}
           </div>
         )}
       </Panel>
-      <EndpointBar tags={[{ method: 'POST', path: '/returns/{id}/process' }]} />
     </div>
   );
 }
@@ -550,7 +547,7 @@ function NewReturn({ onCreated }) {
         <form onSubmit={lookup} className="mt-3 flex gap-2">
           <Input
             mono
-            placeholder="INV-20260709-0038"
+            placeholder="Invoice number"
             value={invNo}
             onChange={(e) => setInvNo(e.target.value)}
           />
@@ -671,12 +668,6 @@ function NewReturn({ onCreated }) {
           </>
         )}
       </Panel>
-      <EndpointBar
-        tags={[
-          { method: 'POST', path: '/returns' },
-          { method: 'GET', path: '/returns/damage-types' },
-        ]}
-      />
     </>
   );
 }
@@ -712,7 +703,7 @@ function LifecycleLegend() {
         ))}
       </ol>
       <p className="mt-4 border-t border-hairsoft pt-3 font-mono text-[10px] text-mute">
-        requires status = approved · Branch Manager only
+        requires status = approved · {ROLE_LABEL[ROLES.BM]} only
       </p>
     </Panel>
   );

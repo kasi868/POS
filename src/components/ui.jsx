@@ -1,4 +1,5 @@
 import { initials as ini } from '../lib/format';
+import { ERROR_MESSAGES } from '../constants/messages';
 
 export function Panel({ className = '', children, ...rest }) {
   return (
@@ -123,39 +124,6 @@ export function Avatar({ name, size = 34, tone = 'amber' }) {
   );
 }
 
-const TAG_TONE = {
-  GET: 'text-info bg-info/15',
-  POST: 'text-ok bg-ok/15',
-  PATCH: 'text-amber bg-amber/15',
-  PUT: 'text-violet bg-violet/15',
-  DELETE: 'text-danger bg-danger/15',
-};
-
-/** Dev-only endpoint annotation, mirroring the Figma tags. */
-export function EndpointTag({ method, path }) {
-  return (
-    <span className="inline-flex items-center gap-1.5">
-      <span
-        className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-bold tracking-wide ${TAG_TONE[method]}`}
-      >
-        {method}
-      </span>
-      <span className="font-mono text-[10.5px] text-mute">{path}</span>
-    </span>
-  );
-}
-
-export function EndpointBar({ tags = [], className = '' }) {
-  if (!import.meta.env.DEV) return null;
-  return (
-    <div className={`flex flex-wrap items-center gap-x-5 gap-y-1.5 ${className}`}>
-      {tags.map((t) => (
-        <EndpointTag key={`${t.method}${t.path}`} {...t} />
-      ))}
-    </div>
-  );
-}
-
 export function Empty({ icon = '◌', title, sub, action }) {
   return (
     <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
@@ -174,7 +142,7 @@ export function ErrorBox({ error, onRetry }) {
       <div className="flex items-start justify-between gap-4">
         <div>
           <p className="text-[13px] font-medium text-danger">
-            {error.status ? `Error ${error.status}` : 'Something went wrong'}
+            {error.status ? `Error ${error.status}` : ERROR_MESSAGES.GENERIC}
           </p>
           <p className="mt-0.5 text-xs text-danger/80">{error.message}</p>
         </div>
@@ -197,6 +165,28 @@ export function Loading({ label = 'Loading…' }) {
     <div className="flex items-center justify-center gap-3 py-16 text-mute">
       <Spinner className="h-5 w-5" />
       <span className="text-sm">{label}</span>
+    </div>
+  );
+}
+
+const METHOD_TONE = {
+  GET: 'info',
+  POST: 'ok',
+  PUT: 'amber',
+  PATCH: 'amber',
+  DELETE: 'danger',
+};
+
+export function EndpointBar({ tags }) {
+  if (!tags?.length) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-panel border border-hair bg-surface p-3">
+      {tags.map((tag, i) => (
+        <div key={i} className="flex items-center gap-2">
+          <Pill tone={METHOD_TONE[tag.method] || 'mute'}>{tag.method}</Pill>
+          <span className="font-mono text-xs text-dim">{tag.path}</span>
+        </div>
+      ))}
     </div>
   );
 }

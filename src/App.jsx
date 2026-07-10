@@ -7,16 +7,17 @@ import {
   useNavigate,
 } from 'react-router-dom';
 import { useEffect, useState } from 'react';
-import { AuthProvider, useAuth, homeFor, ROLES } from './lib/auth';
+import { AuthProvider, useAuth, homeFor, ROLES, ROLE_LABEL } from './lib/auth';
 import { ToastProvider } from './components/Toast';
 import { Shell } from './components/Shell';
 import { Loading, Panel, Empty, Button } from './components/ui';
+import { ERROR_MESSAGES, STATUS_MESSAGES } from './constants/messages';
 
 import Login from './pages/Login';
 import BillingPage from './pages/Billing';
 import ReturnsPage from './pages/Returns';
-import DashboardPage from './pages/Dashboard';
 import StaffPage from './pages/StaffPage';
+import DashboardPage from './pages/Dashboard';
 import InvoicesPage from './pages/InvoicesPage';
 import ProductsPage from './pages/ProductsPage';
 
@@ -37,7 +38,7 @@ function Protected({ roles, children }) {
             <Empty
               icon="⛔"
               title="Not permitted"
-              sub={`Your role (${user.role.replace(/_/g, ' ')}) cannot access this page.`}
+              sub={`Your role (${ROLE_LABEL[user.role] ?? user.role}) cannot access this page.`}
               action={
                 <Button onClick={() => nav(homeFor(user.role), { replace: true })}>
                   Go to my home
@@ -65,21 +66,21 @@ function ConnectionBanner() {
   useEffect(() => {
     const offline = () => {
       setStatus('offline');
-      setMessage('Connection lost. Reconnecting...');
+      setMessage(ERROR_MESSAGES.OFFLINE);
     };
     const online = () => {
       setStatus('online');
-      setMessage('Connection restored.');
+      setMessage(STATUS_MESSAGES.CONNECTION_RESTORED);
       window.setTimeout(() => setMessage(''), 2500);
       window.dispatchEvent(new CustomEvent('pos:network-restored'));
     };
     const api = (e) => {
       if (e.detail?.status === 'offline') {
         setStatus('offline');
-        setMessage(e.detail?.detail?.message || 'Unable to reach POS server. Reconnecting...');
+        setMessage(e.detail?.detail?.message || ERROR_MESSAGES.NETWORK);
       } else {
         setStatus('online');
-        setMessage('Connection restored.');
+        setMessage(STATUS_MESSAGES.CONNECTION_RESTORED);
         window.setTimeout(() => setMessage(''), 2500);
       }
     };
@@ -143,13 +144,15 @@ export default function App() {
               }
             />
             <Route
-              path="/staff"
+              path="/team"
               element={
                 <Protected roles={[ROLES.BM, ROLES.SM]}>
                   <StaffPage />
                 </Protected>
               }
             />
+
+            {/* Staff route removed: backend staff endpoints unavailable */}
             <Route
               path="/invoices"
               element={

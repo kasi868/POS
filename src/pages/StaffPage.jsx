@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { Staff } from '../lib/api';
 import { useAuth, ROLES, ROLE_LABEL } from '../lib/auth';
 import { useAsync } from '../lib/useAsync';
@@ -7,6 +7,7 @@ import { Page } from '../components/Shell';
 import {
   Panel,
   Button,
+  Spinner,
   Input,
   Field,
   Pill,
@@ -72,6 +73,7 @@ function Hierarchy({ list }) {
   const { user } = useAuth();
   const toast = useToast();
   const [busy, setBusy] = useState(null);
+  const [confirm, setConfirm] = useState(null);
 
   const tree = useMemo(() => buildTree(list.data ?? []), [list.data]);
 
@@ -82,7 +84,7 @@ function Hierarchy({ list }) {
   }
 
   async function toggle(s) {
-    setBusy(s.id);
+    setBusy({ id: s.id, action: 'status' });
     try {
       await Staff.setStatus(s.id, !s.is_active);
       toast.ok(`${s.full_name} ${s.is_active ? 'deactivated' : 'activated'}`);
@@ -91,12 +93,12 @@ function Hierarchy({ list }) {
       toast.error(e.message);
     } finally {
       setBusy(null);
+      setConfirm(null);
     }
   }
 
   async function remove(s) {
-    if (!window.confirm(`Delete ${s.full_name}? This cannot be undone.`)) return;
-    setBusy(s.id);
+    setBusy({ id: s.id, action: 'delete' });
     try {
       await Staff.remove(s.id);
       toast.ok(`${s.full_name} deleted`);
@@ -105,33 +107,50 @@ function Hierarchy({ list }) {
       toast.error(e.message);
     } finally {
       setBusy(null);
+      setConfirm(null);
     }
   }
 
-  return (
-    <Panel className="overflow-hidden">
-      <div className="flex items-baseline justify-between px-5 py-4">
-        <span className="text-[10.5px] font-semibold tracking-[0.12em] text-mute">
-          REPORTING HIERARCHY
-        </span>
-        <span className="font-mono text-[10px] text-mute">{list.data.length} staff</span>
-      </div>
+  function confirmAction() {
+    if (!confirm) return;
+    if (confirm.type === 'status') toggle(confirm.staff);
+    if (confirm.type === 'delete') remove(confirm.staff);
+  }
 
-      <div className="border-t border-hairsoft">
-        {tree.map((node) => (
-          <Node
-            key={node.id}
-            node={node}
-            depth={0}
-            busy={busy}
-            canManage={user.role === ROLES.BM || user.role === ROLES.SM}
-            canDelete={user.role === ROLES.BM}
-            onToggle={toggle}
-            onDelete={remove}
-          />
-        ))}
-      </div>
-    </Panel>
+  return (
+    <>
+      <Panel className="overflow-hidden">
+        <div className="flex items-baseline justify-between px-5 py-4">
+          <span className="text-[10.5px] font-semibold tracking-[0.12em] text-mute">
+            REPORTING HIERARCHY
+          </span>
+          <span className="font-mono text-[10px] text-mute">{list.data.length} staff</span>
+        </div>
+
+        <div className="border-t border-hairsoft">
+          {tree.map((node) => (
+            <StaffRow
+              key={node.id}
+              node={node}
+              depth={0}
+              busy={busy}
+              currentUserId={user.id}
+              canManageRole={user.role === ROLES.BM || user.role === ROLES.SM}
+              canDeleteRole={user.role === ROLES.BM || user.role === ROLES.SM}
+              onRequestStatus={(staff) => setConfirm({ type: 'status', staff })}
+              onRequestDelete={(staff) => setConfirm({ type: 'delete', staff })}
+            />
+          ))}
+        </div>
+      </Panel>
+
+      <ConfirmDialog
+        state={confirm}
+        busy={!!busy}
+        onCancel={() => (busy ? null : setConfirm(null))}
+        onConfirm={confirmAction}
+      />
+    </>
   );
 }
 
@@ -152,67 +171,147 @@ function buildTree(rows) {
   return roots;
 }
 
-function Node({ node, depth, busy, canManage, canDelete, onToggle, onDelete }) {
-  const isBusy = busy === node.id;
+const StaffRow = memo(function StaffRow({
+  node,
+  depth,
+  busy,
+  currentUserId,
+  canManageRole,
+  canDeleteRole,
+  onRequestStatus,
+  onRequestDelete,
+}) {
+  const isBusy = busy?.id === node.id;
+  const canManage = canManageRole && node.id !== currentUserId;
+  const canDelete = canDeleteRole && node.id !== currentUserId;
   return (
     <>
       <div
-        className={`group flex items-center gap-3 border-t border-hairsoft px-5 py-3.5 transition hover:bg-raised/60 ${
+        className={`group flex flex-col gap-3 border-t border-hairsoft px-5 py-4 transition hover:bg-raised/60 sm:flex-row sm:items-center ${
           !node.is_active ? 'opacity-55' : ''
         } ${isBusy ? 'opacity-40' : ''}`}
         style={{ paddingLeft: 20 + depth * 34 }}
       >
-        {depth > 0 && <span className="-ml-4 text-mute">└</span>}
-        <Avatar
-          name={node.full_name}
-          size={36}
-          tone={node.role === ROLES.BM ? 'amber' : 'dim'}
-        />
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-[13.5px] font-medium text-bone">{node.full_name}</p>
-          <p className="font-mono text-[10.5px] text-mute">{node.employee_code}</p>
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          {depth > 0 && <span className="-ml-4 text-mute">└</span>}
+          <Avatar
+            name={node.full_name}
+            size={38}
+            tone={node.role === ROLES.BM ? 'amber' : 'dim'}
+          />
+          <div className="min-w-0">
+            <p className="truncate text-[13.5px] font-semibold text-bone">{node.full_name}</p>
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <p className="font-mono text-[10.5px] text-mute">{node.employee_code}</p>
+              <p className="font-mono text-[10.5px] text-dim">{node.phone_number || node.phone || '—'}</p>
+            </div>
+          </div>
         </div>
 
-        <Pill tone={ROLE_TONE[node.role]}>{ROLE_LABEL[node.role].toUpperCase()}</Pill>
-        <Pill tone={node.is_active ? 'ok' : 'mute'}>
-          {node.is_active ? 'ACTIVE' : 'INACTIVE'}
-        </Pill>
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
+          <Pill tone={ROLE_TONE[node.role]}>{ROLE_LABEL[node.role].toUpperCase()}</Pill>
+          <Pill tone={node.is_active ? 'ok' : 'mute'}>
+            {node.is_active ? 'ACTIVE' : 'INACTIVE'}
+          </Pill>
 
-        {canManage && (
-          <div className="flex gap-1 opacity-0 transition group-hover:opacity-100">
-            <button
-              onClick={() => onToggle(node)}
-              disabled={isBusy}
-              className="rounded px-2 py-1 text-[11px] text-mute hover:bg-hair hover:text-bone"
-            >
-              {node.is_active ? 'Disable' : 'Enable'}
-            </button>
-            {canDelete && (
-              <button
-                onClick={() => onDelete(node)}
-                disabled={isBusy}
-                className="rounded px-2 py-1 text-[11px] text-mute hover:bg-danger/15 hover:text-danger"
-              >
-                Delete
-              </button>
-            )}
-          </div>
-        )}
+          {canManage && (
+            <ActionButtons
+              staff={node}
+              busy={busy}
+              canDelete={canDelete}
+              onRequestStatus={onRequestStatus}
+              onRequestDelete={onRequestDelete}
+            />
+          )}
+        </div>
       </div>
 
       {node.children.map((c) => (
-        <Node
+        <StaffRow
           key={c.id}
           node={c}
           depth={depth + 1}
           busy={busy}
-          canManage={canManage}
-          canDelete={canDelete}
-          onToggle={onToggle}
-          onDelete={onDelete}
+          currentUserId={currentUserId}
+          canManageRole={canManageRole}
+          canDeleteRole={canDeleteRole}
+          onRequestStatus={onRequestStatus}
+          onRequestDelete={onRequestDelete}
         />
       ))}
     </>
+  );
+});
+
+function ActionButtons({ staff, busy, canDelete, onRequestStatus, onRequestDelete }) {
+  const statusBusy = busy?.id === staff.id && busy?.action === 'status';
+  const deleteBusy = busy?.id === staff.id && busy?.action === 'delete';
+  const disabled = Boolean(busy);
+
+  return (
+    <div className="flex gap-2">
+      <Button
+        type="button"
+        variant="secondary"
+        loading={statusBusy}
+        disabled={disabled}
+        onClick={() => onRequestStatus(staff)}
+        className="h-8 px-3 text-[11px] text-amber hover:border-amber/40 hover:bg-amber/10"
+      >
+        {staff.is_active ? 'Disable' : 'Enable'}
+      </Button>
+      {canDelete && (
+        <Button
+          type="button"
+          variant="danger"
+          loading={deleteBusy}
+          disabled={disabled}
+          onClick={() => onRequestDelete(staff)}
+          className="h-8 px-3 text-[11px]"
+        >
+          Delete
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function ConfirmDialog({ state, busy, onCancel, onConfirm }) {
+  if (!state) return null;
+  const isDelete = state.type === 'delete';
+  const title = isDelete ? 'Delete Employee?' : `${state.staff.is_active ? 'Disable' : 'Enable'} Employee?`;
+  const body = isDelete
+    ? 'This action cannot be undone.'
+    : `${state.staff.full_name} will be ${state.staff.is_active ? 'disabled' : 'enabled'}.`;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ground/70 px-4 backdrop-blur-sm">
+      <div className="w-full max-w-sm rounded-panel border border-hair bg-surface p-5 shadow-2xl">
+        <p className="text-[15px] font-semibold text-bone">{title}</p>
+        <p className="mt-2 text-[12px] text-mute">{body}</p>
+        <div className="mt-5 flex justify-end gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={busy}
+            onClick={onCancel}
+            className="h-9 px-4 text-[12px]"
+          >
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            variant={isDelete ? 'danger' : 'primary'}
+            disabled={busy}
+            onClick={onConfirm}
+            className="h-9 px-4 text-[12px]"
+          >
+            {busy ? <Spinner className="h-4 w-4" /> : null}
+            {isDelete ? 'Delete' : state.staff.is_active ? 'Disable' : 'Enable'}
+          </Button>
+        </div>
+      </div>
+    </div>
   );
 }
 

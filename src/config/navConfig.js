@@ -8,7 +8,7 @@ export const NAV_CONFIG = [
   { to: '/products', label: 'Products', glyph: '◫', roles: [ROLES.BM, ROLES.SM, ROLES.SP] },
   { to: '/invoices', label: 'Invoices', glyph: '⎘', roles: [ROLES.BM, ROLES.SM, ROLES.SP] },
   // Sales Manager / Branch Manager
-  { to: '/team', label: 'Team', glyph: '👥', roles: [ROLES.BM, ROLES.SM] },
+  { to: '/team', label: 'Team', glyph: '♙', roles: [ROLES.BM, ROLES.SM] },
   
   // Reports and dashboards
   { to: '/dashboard', label: 'Reports', glyph: '◪', roles: [ROLES.BM, ROLES.SM, ROLES.SP] },

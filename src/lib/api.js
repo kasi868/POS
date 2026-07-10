@@ -56,6 +56,11 @@ function emitConnection(status, detail) {
   window.dispatchEvent(new CustomEvent('pos:connection', { detail: { status, detail } }));
 }
 
+function emitDataChange(path, method) {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent('pos:data-changed', { detail: { path, method } }));
+}
+
 /**
  * FastAPI returns `{detail: "..."}` for HTTPException and our AppError handler,
  * but `{detail: [{loc, msg, type}, ...]}` for pydantic validation failures.
@@ -63,6 +68,7 @@ function emitConnection(status, detail) {
  */
 function readDetail(body, status) {
   if (!body) return `Request failed (${status})`;
+  if (typeof body.message === 'string') return body.message;
   const d = body.detail;
   if (typeof d === 'string') return d;
   if (Array.isArray(d)) {
@@ -204,6 +210,9 @@ async function request(path, opts = {}) {
     }
     throw new ApiError(readDetail(payload, res.status), res.status, payload);
   }
+  if (!['GET', 'HEAD'].includes(String(method).toUpperCase())) {
+    emitDataChange(path, method);
+  }
   return payload;
 }
 
@@ -268,6 +277,8 @@ export const Customers = {
 
 export const Billing = {
   startCart: (payload = {}) => api.post('/pos/cart', payload, undefined, { retries: 2 }),
+  attachCustomer: (orderId, customer_id) =>
+    api.patch(`/pos/cart/${orderId}/customer`, { customer_id }),
   scan: (orderId, barcode, quantity = 1) =>
     api.post(`/pos/cart/${orderId}/scan`, { barcode, quantity }),
   updateLine: (orderId, itemId, { product_id, quantity }) =>

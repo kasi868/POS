@@ -153,7 +153,11 @@ function Detail({ invoice, onBack }) {
             </div>
 
             <div className="mt-6 grid grid-cols-2 gap-6 md:grid-cols-4">
-              <Meta label="BILLED TO" a={invoice.party_name} b={`customer #${invoice.customer_id ?? '—'}`} />
+              <Meta
+                label="BILLED TO"
+                a={invoice.customer_id ? invoice.party_name : '—'}
+                b={invoice.customer_id ? `customer #${invoice.customer_id}` : ''}
+              />
               <Meta label="SOLD BY" a={`staff #${invoice.staff_id ?? '—'}`} b={`outlet #${invoice.outlet_id ?? '—'}`} />
               <Meta label="ISSUED" a={dateStr(invoice.date)} b={timeStr(invoice.created_at)} />
               <Meta
@@ -240,7 +244,7 @@ function Meta({ label, a, b }) {
     <div>
       <p className="text-[9px] font-semibold tracking-[0.09em] text-mute">{label}</p>
       <p className="mt-1.5 text-[13.5px] font-medium text-bone">{a}</p>
-      <p className="font-mono text-[10.5px] text-mute">{b}</p>
+      {b ? <p className="font-mono text-[10.5px] text-mute">{b}</p> : null}
     </div>
   );
 }
@@ -322,12 +326,16 @@ function Receipt({ invoice, total, store = STORE_CONFIG }) {
 
       <div className="my-3 border-t border-dashed border-[#D8D0C2]" />
 
-      <div className="space-y-1.5 font-mono text-[9px] text-[#7A7267]">
-        <Rrow l="Customer" v={invoice.party_name || 'Walk-in Customer'} />
-        <Rrow l="Customer ID" v={invoice.customer_id ?? '—'} />
-      </div>
+      {invoice.customer_id ? (
+        <>
+          <div className="space-y-1.5 font-mono text-[9px] text-[#7A7267]">
+            <Rrow l="Customer" v={invoice.party_name || 'Customer'} />
+            <Rrow l="Customer ID" v={invoice.customer_id} />
+          </div>
 
-      <div className="my-3 border-t border-dashed border-[#D8D0C2]" />
+          <div className="my-3 border-t border-dashed border-[#D8D0C2]" />
+        </>
+      ) : null}
 
       <ReceiptItems invoice={invoice} />
 
@@ -505,11 +513,15 @@ function PrintableReceipt({ invoice, store = STORE_CONFIG }) {
 
       <div className="rule" />
 
-      <div className="section-title">Customer Details</div>
-      <div className="row mono muted"><span>Name</span><span>{invoice.party_name || 'Walk-in Customer'}</span></div>
-      <div className="row mono muted"><span>Customer ID</span><span>{invoice.customer_id ?? '—'}</span></div>
+      {invoice.customer_id ? (
+        <>
+          <div className="section-title">Customer Details</div>
+          <div className="row mono muted"><span>Name</span><span>{invoice.party_name || 'Customer'}</span></div>
+          <div className="row mono muted"><span>Customer ID</span><span>{invoice.customer_id}</span></div>
 
-      <div className="rule" />
+          <div className="rule" />
+        </>
+      ) : null}
 
       <div className="section-title">Product Details</div>
       {rows.length ? (

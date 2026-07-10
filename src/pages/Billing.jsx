@@ -17,11 +17,12 @@ import {
   Button,
   Input,
   Pill,
-  Avatar,
   Spinner,
   Empty,
   ErrorBox,
+  Divider,
 } from '../components/ui';
+import { IconCheck, IconPhone, IconPlus, IconSearch, IconUser } from '../components/Icons';
 
 const METHODS = [
   ['cash', 'Cash'],
@@ -54,6 +55,12 @@ export default function BillingPage() {
   const [method, setMethod] = useState('cash');
   const [customer, setCustomer] = useState(null);
   const [phone, setPhone] = useState('');
+  const [newCustomerPhone, setNewCustomerPhone] = useState('');
+  const [newCustomerName, setNewCustomerName] = useState('');
+  const [addingCustomer, setAddingCustomer] = useState(false);
+  const [findingCustomer, setFindingCustomer] = useState(false);
+  const [customerSearchDone, setCustomerSearchDone] = useState(false);
+  const [customerErrors, setCustomerErrors] = useState({});
 
   const [starting, setStarting] = useState(true);
   const [scanning, setScanning] = useState(false);
@@ -201,21 +208,113 @@ export default function BillingPage() {
   }
 
   /* ------------------------------------------------------------ customer */
+  function cleanPhone(value) {
+    return value.replace(/\D/g, '').slice(0, 10);
+  }
+
+  function cleanName(value) {
+    return value.replace(/[^a-zA-Z ]/g, '').replace(/\s+/g, ' ').slice(0, 50);
+  }
+
+  function validPhone(value) {
+    return /^\d{10}$/.test(value);
+  }
+
+  function validName(value) {
+    return /^[A-Za-z ]{2,50}$/.test(value.trim());
+  }
+
+  function customerErrorMessage(err) {
+    if (err instanceof ApiError && err.status === 401) return 'Please login again';
+    if (err instanceof ApiError && err.status === 409) return 'Customer already exists';
+    if (err instanceof ApiError && err.status === 0) return 'Unable to connect. Retrying...';
+    return err.message;
+  }
+
+  async function attachCustomer(c, successMessage) {
+    if (order) await Billing.attachCustomer(order.order_id, c.id);
+    else {
+      const started = await newCart(c.id);
+      if (!started) return;
+    }
+    setCustomer(c);
+    setCustomerSearchDone(false);
+    setCustomerErrors({});
+    toast.ok(successMessage);
+  }
+
   async function lookupCustomer(e) {
     e.preventDefault();
-    const p = phone.trim();
-    if (!p) return;
+    if (findingCustomer) return;
+
+    const p = cleanPhone(phone);
+    if (!validPhone(p)) {
+      setCustomerErrors({ searchPhone: 'Enter valid 10 digit mobile number' });
+      return;
+    }
+
+    setFindingCustomer(true);
+    setCustomerErrors({});
+    setPhone(p);
     try {
       const c = await Customers.byPhone(p);
-      setCustomer(c);
-      toast.ok(`${c.name || 'Customer'} attached`);
-      // A cart's customer is fixed at creation, so start a fresh one.
-      if (lines.length === 0) await newCart(c.id);
-      else toast.info('Applies to the next bill — this cart already has lines');
+      await attachCustomer(c, `${c.name || 'Customer'} attached`);
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
-        toast.error('No customer with that phone');
-      } else toast.error(err.message);
+        setCustomerSearchDone(true);
+        toast.error('Customer not found');
+      } else toast.error(customerErrorMessage(err));
+    } finally {
+      setFindingCustomer(false);
+    }
+  }
+
+  async function addCustomer(e) {
+    e.preventDefault();
+    if (addingCustomer) return;
+
+    const customerPhone = cleanPhone(newCustomerPhone);
+    const customerName = cleanName(newCustomerName).trim();
+    const nextErrors = {};
+    if (!validPhone(customerPhone)) {
+      nextErrors.newCustomerPhone = 'Enter valid 10 digit mobile number';
+    }
+    if (!validName(customerName)) {
+      nextErrors.newCustomerName = 'Enter customer name between 2 and 50 letters';
+    }
+    if (Object.keys(nextErrors).length) {
+      setCustomerErrors(nextErrors);
+      setNewCustomerPhone(customerPhone);
+      setNewCustomerName(customerName);
+      return;
+    }
+
+    setAddingCustomer(true);
+    setCustomerErrors({});
+    setNewCustomerPhone(customerPhone);
+    setNewCustomerName(customerName);
+    try {
+      try {
+        const existing = await Customers.byPhone(customerPhone);
+        await attachCustomer(existing, 'Existing customer attached.');
+        setNewCustomerPhone('');
+        setNewCustomerName('');
+        return;
+      } catch (err) {
+        if (!(err instanceof ApiError && err.status === 404)) throw err;
+      }
+
+      const created = await Customers.create({
+        phone: customerPhone,
+        name: customerName,
+      });
+      await attachCustomer(created, 'Customer added successfully.');
+      setNewCustomerPhone('');
+      setNewCustomerName('');
+    } catch (err) {
+      toast.error(customerErrorMessage(err));
+    } finally {
+      setAddingCustomer(false);
     }
   }
 
@@ -450,37 +549,131 @@ export default function BillingPage() {
                 </p>
                 {customer ? (
                   <div className="mt-3 flex items-center gap-3 rounded-ctl border border-hair bg-raised p-3">
-                    <Avatar name={customer.name || 'Walk in'} size={36} tone="dim" />
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-amberdim text-amber">
+                      <IconUser className="h-4 w-4" />
+                    </div>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[13.5px] font-medium text-bone">
                         {customer.name || 'Unnamed'}
                       </p>
-                      <p className="font-mono text-[11px] text-mute">{customer.phone}</p>
+                      <p className="mt-0.5 flex items-center gap-1.5 font-mono text-[11px] text-mute">
+                        <IconPhone className="h-3 w-3" />
+                        {customer.phone || '—'}
+                      </p>
                     </div>
                     {customer.purchase_count > 0 && <Pill tone="ok">LOYAL</Pill>}
                     <button
                       onClick={() => {
                         setCustomer(null);
                         setPhone('');
+                        if (order) {
+                          Billing.attachCustomer(order.order_id, null).catch((err) =>
+                            toast.error(err.message),
+                          );
+                        }
                       }}
-                      className="text-mute hover:text-bone"
+                      className="rounded-ctl px-2.5 py-1.5 text-[11px] font-medium text-mute transition hover:bg-hair/60 hover:text-bone"
                       aria-label="Detach customer"
                     >
-                      ✕
+                      Change
                     </button>
                   </div>
                 ) : (
-                  <form onSubmit={lookupCustomer} className="mt-3 flex gap-2">
-                    <Input
-                      mono
-                      placeholder="Phone number"
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                    />
-                    <Button variant="secondary" type="submit" className="px-4">
-                      Find
-                    </Button>
-                  </form>
+                  <div className="mt-3 space-y-4">
+                    <form onSubmit={lookupCustomer}>
+                      <div className="flex gap-2">
+                        <div className="relative flex-1">
+                          <IconPhone className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-mute" />
+                          <Input
+                            mono
+                            inputMode="numeric"
+                            placeholder="Search phone number"
+                            value={phone}
+                            onChange={(e) => {
+                              setPhone(cleanPhone(e.target.value));
+                              setCustomerErrors((prev) => ({ ...prev, searchPhone: '' }));
+                            }}
+                            className="pl-9"
+                          />
+                        </div>
+                        <Button
+                          variant="secondary"
+                          type="submit"
+                          loading={findingCustomer}
+                          className="px-4"
+                        >
+                          <IconSearch className="h-4 w-4" />
+                          Find
+                        </Button>
+                      </div>
+                      {customerErrors.searchPhone ? (
+                        <p className="mt-1.5 text-[11px] text-danger">
+                          {customerErrors.searchPhone}
+                        </p>
+                      ) : null}
+                    </form>
+
+                    {customerSearchDone ? (
+                      <div className="rounded-ctl border border-hair bg-raised px-3 py-2 text-[12px] text-mute">
+                        Customer not found
+                      </div>
+                    ) : null}
+
+                    <Divider>{customerSearchDone ? 'ADD NEW CUSTOMER' : 'OR'}</Divider>
+
+                    <form onSubmit={addCustomer} className="space-y-2.5">
+                      <div>
+                        <div className="relative">
+                          <IconPhone className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-mute" />
+                          <Input
+                            mono
+                            inputMode="numeric"
+                            placeholder="Customer phone number *"
+                            value={newCustomerPhone}
+                            onChange={(e) => {
+                              setNewCustomerPhone(cleanPhone(e.target.value));
+                              setCustomerErrors((prev) => ({ ...prev, newCustomerPhone: '' }));
+                            }}
+                            className="pl-9"
+                          />
+                        </div>
+                        {customerErrors.newCustomerPhone ? (
+                          <p className="mt-1.5 text-[11px] text-danger">
+                            {customerErrors.newCustomerPhone}
+                          </p>
+                        ) : null}
+                      </div>
+                      <div>
+                        <div className="relative">
+                          <IconUser className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-mute" />
+                          <Input
+                            placeholder="Customer name *"
+                            value={newCustomerName}
+                            onChange={(e) => {
+                              setNewCustomerName(cleanName(e.target.value));
+                              setCustomerErrors((prev) => ({ ...prev, newCustomerName: '' }));
+                            }}
+                            className="pl-9"
+                          />
+                        </div>
+                        {customerErrors.newCustomerName ? (
+                          <p className="mt-1.5 text-[11px] text-danger">
+                            {customerErrors.newCustomerName}
+                          </p>
+                        ) : null}
+                      </div>
+                      <div className="flex justify-end">
+                        <Button
+                          type="submit"
+                          loading={addingCustomer}
+                          className="px-4 py-2.5"
+                        >
+                          <IconPlus className="h-4 w-4" />
+                          Add Customer
+                        </Button>
+                      </div>
+                    </form>
+                  </div>
                 )}
 
                 <div className="my-4 border-t border-hairsoft" />
@@ -647,9 +840,10 @@ function barcodeValue(line) {
 }
 
 function invoiceCustomer(invoice, customer) {
-  const name = customer?.name || invoice?.party_name || 'Walk-in Customer';
+  if (!customer && !invoice?.customer_id) return null;
+  const name = customer?.name || invoice?.party_name || '';
   return {
-    name: name.trim() || 'Walk-in Customer',
+    name: name.trim() || 'Customer',
     phone: customer?.phone || '—',
   };
 }
@@ -901,11 +1095,15 @@ function PrintableInvoice({ invoice, lines = [], totals = EMPTY_TOTALS, customer
         </section>
       </header>
 
-      <h3 className="section-title">Customer</h3>
-      <section className="customer-box">
-        <p><strong>Name:</strong> {billedTo.name}</p>
-        <p><strong>Phone:</strong> {billedTo.phone}</p>
-      </section>
+      {billedTo ? (
+        <>
+          <h3 className="section-title">Customer Details</h3>
+          <section className="customer-box">
+            <p><strong>Name:</strong> {billedTo.name}</p>
+            <p><strong>Phone:</strong> {billedTo.phone}</p>
+          </section>
+        </>
+      ) : null}
 
       <h3 className="section-title">Purchased Products</h3>
       <table>

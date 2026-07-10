@@ -190,3 +190,19 @@ export function EndpointBar({ tags }) {
     </div>
   );
 }
+
+export function Divider({ className = '', children }) {
+  if (!children) {
+    return <div className={`my-4 border-t border-hairsoft ${className}`} />;
+  }
+
+  return (
+    <div className={`flex items-center gap-3 ${className}`}>
+      <div className="h-px flex-1 bg-hairsoft" />
+      <span className="text-[10px] font-semibold tracking-[0.12em] text-mute">
+        {children}
+      </span>
+      <div className="h-px flex-1 bg-hairsoft" />
+    </div>
+  );
+}

@@ -1,4 +1,11 @@
+import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import {
+  IndianRupee,
+  Receipt,
+  TrendingUp,
+  Users,
+} from 'lucide-react';
 import { useAuth, ROLES, ROLE_LABEL } from '../lib/auth';
 import { Reports, Catalog } from '../lib/api';
 import { useAsync } from '../lib/useAsync';
@@ -6,12 +13,16 @@ import { rupees, compactRupees, money, stockOnHand, methodLabel } from '../lib/f
 import { Page } from '../components/Shell';
 import { storeBranchLabel } from '../config/storeConfig';
 import {
+  NoSalesData,
+  StaffSummaryGrid,
+  StaffSummarySkeleton,
+} from '../components/StaffSummary';
+import {
   Panel,
   Pill,
   Avatar,
   Loading,
   ErrorBox,
-  Empty,
   Button,
 } from '../components/ui';
 
@@ -54,6 +65,7 @@ function BranchManager() {
   const rev = useAsync(() => Reports.revenue(), []);
   const pay = useAsync(() => Reports.paymentsSummary(), []);
   const low = useAsync(() => Catalog.lowStock(), []);
+  useReportAutoRefresh(dash.reload, rev.reload, pay.reload, low.reload);
 
   if (dash.loading && !dash.data) return <Page title="Branch Dashboard"><Loading /></Page>;
 
@@ -108,50 +120,177 @@ function BranchManager() {
 }
 
 function RevenueByStaff({ data, loading, error, onRetry }) {
-  if (error) return <ErrorBox error={error} onRetry={onRetry} />;
-  if (loading && !data) return <Panel className="p-6"><Loading /></Panel>;
+  if (error) return <ReportsFailure onRetry={onRetry} />;
+  if (loading && !data) return <PerformanceSkeleton />;
 
-  const rows = (data ?? []).filter((r) => r.staff_id != null);
-  if (!rows.length) {
-    return (
-      <Panel>
-        <Empty icon="◪" title="No revenue yet" sub="Complete a sale to see it here." />
-      </Panel>
-    );
-  }
-  const max = Math.max(...rows.map((r) => r.revenue), 1);
+  const report = normalizeRevenueReport(data);
+  const flatRows = report.scope === 'branch_manager'
+    ? report.managers.flatMap((manager) => manager.sales_persons)
+    : report.staff;
+  const max = Math.max(...flatRows.map((r) => Number(r.total_revenue) || 0), 0);
+  const hasPeople = report.scope === 'branch_manager'
+    ? report.managers.length > 0
+    : report.staff.length > 0;
+  if (!hasPeople) return <NoSalesData />;
 
   return (
-    <Panel className="p-5">
-      <div className="flex items-baseline justify-between">
-        <span className="text-[10.5px] font-semibold tracking-[0.12em] text-mute">
-          REVENUE BY {ROLE_LABEL[ROLES.SP].toUpperCase()}
-        </span>
-        <span className="font-mono text-[10px] text-mute">all time</span>
+    <section className="space-y-4">
+      <PerformanceHeader
+        title={report.scope === 'branch_manager' ? 'Sales Managers Performance' : 'My Team Performance'}
+        subtitle="Revenue Performance"
+      />
+
+      {report.scope === 'branch_manager' ? (
+        <div className="space-y-5">
+          {report.managers.map((manager) => (
+            <ManagerPerformance key={manager.manager.id} manager={manager} maxRevenue={max} />
+          ))}
+        </div>
+      ) : (
+        <StaffSummaryGrid rows={report.staff} maxRevenue={max} />
+      )}
+    </section>
+  );
+}
+
+function useReportAutoRefresh(...reloads) {
+  useEffect(() => {
+    const handler = (event) => {
+      const path = event.detail?.path || '';
+      if (
+        path.startsWith('/staff') ||
+        path.startsWith('/pos/') ||
+        path.startsWith('/returns')
+      ) {
+        reloads.forEach((reload) => reload?.().catch(() => {}));
+      }
+    };
+    window.addEventListener('pos:data-changed', handler);
+    return () => window.removeEventListener('pos:data-changed', handler);
+  }, reloads);
+}
+
+function normalizeRevenueReport(data) {
+  if (data?.scope) {
+    return {
+      scope: data.scope,
+      staff: data.staff ?? [],
+      managers: data.managers ?? [],
+    };
+  }
+
+  const rows = (data ?? [])
+    .filter((r) => r.staff || r.staff_id != null)
+    .map((r) => {
+      const staff = r.staff ?? {};
+      return {
+        id: staff.id ?? r.staff_id,
+        employee_name: staff.employee_name ?? staff.full_name ?? '',
+        employee_id: staff.employee_id ?? staff.employee_code ?? '',
+        employee_code: staff.employee_code ?? staff.employee_id ?? '',
+        full_name: staff.full_name ?? staff.employee_name ?? '',
+        phone_number: staff.phone_number ?? staff.phone ?? null,
+        phone: staff.phone ?? staff.phone_number ?? null,
+        avatar_initials: staff.avatar_initials ?? '',
+        role: staff.role ?? ROLES.SP,
+        status: (staff.active ?? staff.is_active) ? 'active' : 'inactive',
+        active: Boolean(staff.active ?? staff.is_active),
+        total_invoices: r.invoice_count ?? r.invoices ?? 0,
+        total_bills: r.invoice_count ?? r.invoices ?? 0,
+        total_revenue: r.revenue ?? 0,
+      };
+    });
+  return { scope: 'sales_manager', staff: rows, managers: [] };
+}
+
+function PerformanceHeader({ title, subtitle }) {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <p className="text-[10.5px] font-semibold tracking-[0.12em] text-mute">{subtitle.toUpperCase()}</p>
+        <h2 className="mt-1 text-[18px] font-semibold text-bone">{title}</h2>
+      </div>
+      <span className="font-mono text-[10px] text-mute">all time</span>
+    </div>
+  );
+}
+
+function ManagerPerformance({ manager, maxRevenue }) {
+  const rows = manager.sales_persons ?? [];
+  return (
+    <div className="rounded-panel border border-hair bg-surface p-5">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-center gap-3">
+          <Avatar name={manager.manager.full_name} size={44} tone="dim" />
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="truncate text-[15px] font-semibold text-bone">{manager.manager.full_name}</p>
+              <Pill tone="info">{ROLE_LABEL[manager.manager.role] ?? manager.manager.role}</Pill>
+            </div>
+            <p className="mt-1 font-mono text-[11px] text-mute">{manager.manager.employee_code}</p>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-3 sm:min-w-[250px]">
+          <Metric icon={IndianRupee} label="Team Revenue" value={rupees(manager.team_revenue)} />
+          <Metric icon={Receipt} label="Bills" value={manager.invoice_count} />
+        </div>
       </div>
 
-      <div className="mt-6 space-y-5">
-        {rows.map((r) => (
-          <div key={r.staff_id}>
-            <div className="flex items-baseline justify-between">
-              <span className="font-mono text-[12px] text-dim">staff #{r.staff_id}</span>
-              <div className="flex items-baseline gap-3">
-                <span className="font-mono text-[11px] text-mute">{r.invoices} bills</span>
-                <span className="font-mono text-[14px] font-semibold text-bone">
-                  {rupees(r.revenue)}
-                </span>
-              </div>
-            </div>
-            <div className="mt-2 h-2 overflow-hidden rounded-full bg-raised">
-              <div
-                className="h-full rounded-full bg-amber transition-all duration-500"
-                style={{ width: `${Math.max((r.revenue / max) * 100, 2)}%` }}
-              />
-            </div>
+      {rows.length ? (
+        <>
+          <div className="mt-5 flex items-center gap-2 text-[11px] font-semibold tracking-[0.11em] text-mute">
+            <Users className="h-3.5 w-3.5" />
+            SALES PERSONS
           </div>
-        ))}
+          <div className="mt-3">
+            <StaffSummaryGrid rows={rows} maxRevenue={maxRevenue} />
+          </div>
+        </>
+      ) : (
+        <p className="mt-5 rounded-card border border-hairsoft bg-raised px-4 py-3 text-[12px] text-mute">
+          No sales data yet. Once this team starts billing, performance appears here.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Metric({ icon: Icon, label, value }) {
+  return (
+    <div className="min-w-0 rounded-card border border-hairsoft bg-raised px-3 py-2.5">
+      <div className="flex items-center gap-1.5 text-[10px] font-semibold tracking-[0.08em] text-mute">
+        <Icon className="h-3.5 w-3.5" />
+        <span className="truncate">{label.toUpperCase()}</span>
       </div>
-    </Panel>
+      <p className="mt-1 truncate font-mono text-[12px] font-semibold text-bone">{value}</p>
+    </div>
+  );
+}
+
+function PerformanceSkeleton() {
+  return (
+    <section className="space-y-4">
+      <PerformanceHeader title="Loading team performance..." subtitle="Revenue Performance" />
+      <StaffSummarySkeleton />
+    </section>
+  );
+}
+
+function ReportsFailure({ onRetry }) {
+  return (
+    <div className="rounded-card border border-danger/40 bg-danger/10 px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <p className="text-[13px] font-medium text-danger">Unable to load reports</p>
+          <p className="mt-0.5 text-xs text-danger/80">Team performance could not be refreshed.</p>
+        </div>
+        {onRetry ? (
+          <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={onRetry}>
+            Retry
+          </Button>
+        ) : null}
+      </div>
+    </div>
   );
 }
 
@@ -241,6 +380,8 @@ function LowStock({ data, loading }) {
 /* --------------------------------------------------------- sales manager */
 function SalesManager() {
   const dash = useAsync(() => Reports.smDashboard(), []);
+  const rev = useAsync(() => Reports.revenue(), []);
+  useReportAutoRefresh(dash.reload, rev.reload);
 
   if (dash.loading && !dash.data) return <Page title="Team Dashboard"><Loading /></Page>;
   const d = dash.data;
@@ -276,51 +417,9 @@ function SalesManager() {
       )}
 
       <div className="mt-6 space-y-3">
-        <Panel>
-          <div className="p-6">
-            <p className="text-[13px] font-medium text-bone">Team listing unavailable</p>
-            <p className="mt-1 text-[12px] text-mute">Staff management endpoints are disabled in this frontend.</p>
-          </div>
-        </Panel>
+        <RevenueByStaff data={rev.data} loading={rev.loading} error={rev.error} onRetry={rev.reload} />
       </div>
     </Page>
-  );
-}
-
-function TeamTable({ rows, loading }) {
-  if (loading && !rows) return <Panel className="p-6"><Loading /></Panel>;
-  const list = rows ?? [];
-  if (!list.length) {
-    return <Panel><Empty icon="◎" title="No team members" sub={`Create a ${ROLE_LABEL[ROLES.SP]} to begin.`} /></Panel>;
-  }
-  return (
-    <Panel className="overflow-hidden">
-      <div className="px-5 py-4 text-[10.5px] font-semibold tracking-[0.12em] text-mute">
-        YOUR {ROLE_LABEL[ROLES.SP].toUpperCase()}S
-      </div>
-      <table className="w-full border-t border-hairsoft">
-        <tbody>
-          {list.map((s, i) => (
-            <tr key={s.id} className={`border-t border-hairsoft ${i % 2 ? 'bg-raised/40' : ''}`}>
-              <td className="px-5 py-3.5">
-                <div className="flex items-center gap-3">
-                  <Avatar name={s.full_name} size={32} tone="dim" />
-                  <div>
-                    <p className="text-[13px] font-medium text-bone">{s.full_name}</p>
-                    <p className="font-mono text-[10.5px] text-mute">{s.employee_code}</p>
-                  </div>
-                </div>
-              </td>
-              <td className="px-5 py-3.5 text-right">
-                <Pill tone={s.is_active ? 'ok' : 'mute'}>
-                  {s.is_active ? 'ACTIVE' : 'INACTIVE'}
-                </Pill>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </Panel>
   );
 }
 
@@ -328,6 +427,7 @@ function TeamTable({ rows, loading }) {
 function SalesPerson() {
   const nav = useNavigate();
   const dash = useAsync(() => Reports.spDashboard(), []);
+  useReportAutoRefresh(dash.reload);
   if (dash.loading && !dash.data) return <Page title="My Day"><Loading /></Page>;
   const d = dash.data;
 
@@ -339,8 +439,16 @@ function SalesPerson() {
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
             <Stat label="TODAY'S BILLS" value={d.today_bills} accent="ok" />
             <Stat label="TODAY'S REVENUE" value={compactRupees(d.today_revenue)} accent="amber" />
-            <Stat label="LIFETIME INVOICES" value={d.invoice_count} accent="info" />
+            <Stat label="THIS MONTH" value={compactRupees(d.monthly_revenue)} sub={`${d.monthly_bills} bills`} accent="info" />
           </div>
+          <Panel className="mt-6 p-5">
+            <PerformanceHeader title="My Performance" subtitle="Revenue Performance" />
+            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <Metric icon={Receipt} label="Bills Completed" value={d.invoice_count} />
+              <Metric icon={IndianRupee} label="Today's Sales" value={rupees(d.today_revenue)} />
+              <Metric icon={TrendingUp} label="Monthly Sales" value={rupees(d.monthly_revenue)} />
+            </div>
+          </Panel>
           <Panel className="mt-6 p-8 text-center">
             <p className="text-[15px] font-medium text-bone">Ready for the next customer</p>
             <p className="mt-1 text-[12px] text-mute">Head to the counter to start a bill.</p>

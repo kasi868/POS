@@ -3,5 +3,4 @@ dist/
 .vite/
 shots/
 POS-Backend/
-.env
-.env.local
+

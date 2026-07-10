@@ -1,0 +1,118 @@
+"""Auth endpoints — login, refresh, me, change password."""
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import CurrentUser, get_current_user, oauth2_scheme
+from app.core.exceptions import UnauthorizedError
+from app.core.login_security import (
+    clear_login_failures,
+    is_login_locked,
+    record_login_failure,
+)
+from app.core.security import (
+    create_access_token,
+    create_refresh_token,
+    decode_token,
+    hash_password,
+    verify_password,
+)
+from app.core.token_store import is_token_revoked, revoke_token
+from app.db.session import get_db
+from app.repositories.repos import StaffRepository
+from app.schemas.common import (
+    ChangePasswordRequest,
+    LoginRequest,
+    LogoutRequest,
+    Message,
+    Token,
+)
+from app.schemas.masters import StaffOut
+
+router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+def _issue(staff) -> Token:
+    claims = {
+        "role": staff.role,
+        "bp": staff.business_profile_id,
+        "outlet": staff.outlet_id,
+    }
+    return Token(
+        access_token=create_access_token(staff.id, claims),
+        refresh_token=create_refresh_token(staff.id),
+    )
+
+
+def _token_expires_at(payload: dict) -> datetime | None:
+    exp = payload.get("exp")
+    if isinstance(exp, int):
+        return datetime.fromtimestamp(exp, tz=timezone.utc)
+    if isinstance(exp, datetime):
+        return exp
+    return None
+
+
+@router.post("/login", response_model=Token)
+async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)):
+    if is_login_locked(payload.employee_code):
+        raise UnauthorizedError("Account temporarily locked")
+    repo = StaffRepository(db)
+    staff = await repo.get_by_code(payload.employee_code)
+    if not staff or not verify_password(payload.password, staff.password_hash):
+        record_login_failure(payload.employee_code)
+        raise UnauthorizedError("Invalid credentials")
+    if not staff.is_active:
+        raise UnauthorizedError("Account is inactive")
+    clear_login_failures(payload.employee_code)
+    staff.last_login_at = datetime.now(timezone.utc)
+    await db.flush()
+    return _issue(staff)
+
+
+@router.post("/refresh", response_model=Token)
+async def refresh(refresh_token: str, db: AsyncSession = Depends(get_db)):
+    payload = decode_token(refresh_token)
+    if not payload or payload.get("type") != "refresh":
+        raise UnauthorizedError("Invalid refresh token")
+    if is_token_revoked(payload.get("jti")):
+        raise UnauthorizedError("Refresh token has been revoked")
+    revoke_token(payload.get("jti"), _token_expires_at(payload))
+    staff = await StaffRepository(db).get(int(payload["sub"]))
+    if not staff or not staff.is_active:
+        raise UnauthorizedError("Account not found or inactive")
+    return _issue(staff)
+
+
+@router.post("/logout", response_model=Message)
+async def logout(
+    payload: LogoutRequest,
+    access_token: str = Depends(oauth2_scheme),
+):
+    access_payload = decode_token(access_token) if access_token else None
+    if access_payload:
+        revoke_token(access_payload.get("jti"), _token_expires_at(access_payload))
+    if payload.refresh_token:
+        refresh_payload = decode_token(payload.refresh_token)
+        if refresh_payload:
+            revoke_token(refresh_payload.get("jti"), _token_expires_at(refresh_payload))
+    return Message(detail="Logged out")
+
+
+@router.get("/me", response_model=StaffOut)
+async def me(user: CurrentUser = Depends(get_current_user)):
+    return user.staff
+
+
+@router.post("/change-password", response_model=Message)
+async def change_password(
+    payload: ChangePasswordRequest,
+    user: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if not verify_password(payload.old_password, user.staff.password_hash):
+        raise UnauthorizedError("Old password is incorrect")
+    user.staff.password_hash = hash_password(payload.new_password)
+    await db.flush()
+    return Message(detail="Password updated")

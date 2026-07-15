@@ -1,5 +1,5 @@
 """FastAPI application entry point."""
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.httpsredirect import HTTPSRedirectMiddleware
@@ -18,6 +18,9 @@ from app.core.exceptions import (
 from app.core.lifespan import create_lifespan
 from app.core.logging import configure_logging
 from app.core.middleware import (
+    REQUEST_ERROR_TOTALS,
+    REQUEST_LATENCY_MS,
+    REQUEST_TOTALS,
     RateLimitMiddleware,
     RequestContextMiddleware,
     SecurityHeadersMiddleware,
@@ -50,6 +53,11 @@ def create_app(database_initializer=None) -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
+        allow_origin_regex=(
+            None
+            if settings.is_production
+            else r"https?://(localhost|127\.0\.0\.1|0\.0\.0\.0|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[0-1])\.\d+\.\d+)(:\d+)?"
+        ),
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -69,6 +77,41 @@ def create_app(database_initializer=None) -> FastAPI:
             "environment": settings.ENVIRONMENT.value,
             "database": "ok" if database_ok else "unavailable",
         }
+
+    @app.get("/metrics", tags=["meta"])
+    async def metrics():
+        lines = [
+            "# HELP pos_http_requests_total Total HTTP requests by method, path, and status.",
+            "# TYPE pos_http_requests_total counter",
+        ]
+        for key, count in sorted(REQUEST_TOTALS.items()):
+            method, path, status_code = key.split(":", 2)
+            lines.append(
+                f'pos_http_requests_total{{method="{method}",path="{path}",status="{status_code}"}} {count}'
+            )
+        lines.extend(
+            [
+                "# HELP pos_http_request_errors_total Total HTTP 5xx requests by method, path, and status.",
+                "# TYPE pos_http_request_errors_total counter",
+            ]
+        )
+        for key, count in sorted(REQUEST_ERROR_TOTALS.items()):
+            method, path, status_code = key.split(":", 2)
+            lines.append(
+                f'pos_http_request_errors_total{{method="{method}",path="{path}",status="{status_code}"}} {count}'
+            )
+        lines.extend(
+            [
+                "# HELP pos_http_request_latency_ms_total Cumulative HTTP latency in milliseconds.",
+                "# TYPE pos_http_request_latency_ms_total counter",
+            ]
+        )
+        for key, total_ms in sorted(REQUEST_LATENCY_MS.items()):
+            method, path, status_code = key.split(":", 2)
+            lines.append(
+                f'pos_http_request_latency_ms_total{{method="{method}",path="{path}",status="{status_code}"}} {total_ms:.2f}'
+            )
+        return Response("\n".join(lines) + "\n", media_type="text/plain; version=0.0.4")
 
     app.include_router(api_router, prefix=settings.API_V1_PREFIX)
     return app

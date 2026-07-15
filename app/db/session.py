@@ -2,7 +2,9 @@
 from datetime import datetime
 from typing import AsyncGenerator
 
-from sqlalchemy import DateTime, func
+import time
+
+from sqlalchemy import DateTime, event, func
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
@@ -11,6 +13,7 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from app.core.config import settings
+from app.core.profiling import begin_query, current_profile, end_query
 
 
 def _engine_kwargs() -> dict:
@@ -31,6 +34,16 @@ def _engine_kwargs() -> dict:
 
 
 engine = create_async_engine(settings.DATABASE_URL, **_engine_kwargs())
+
+
+@event.listens_for(engine.sync_engine, "before_cursor_execute")
+def _before_cursor_execute(conn, cursor, statement, parameters, context, executemany):
+    begin_query()
+
+
+@event.listens_for(engine.sync_engine, "after_cursor_execute")
+def _after_cursor_execute(conn, cursor, statement, parameters, context, executemany):
+    end_query(statement)
 
 AsyncSessionLocal = async_sessionmaker(
     bind=engine, class_=AsyncSession, expire_on_commit=False, autoflush=False
@@ -58,9 +71,17 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
     async with AsyncSessionLocal() as session:
         try:
             yield session
+            start = time.perf_counter()
             await session.commit()
+            profile = current_profile()
+            if profile is not None:
+                profile.db_commit_ms += (time.perf_counter() - start) * 1000
         except Exception:
+            start = time.perf_counter()
             await session.rollback()
+            profile = current_profile()
+            if profile is not None:
+                profile.db_rollback_ms += (time.perf_counter() - start) * 1000
             raise
         finally:
             await session.close()

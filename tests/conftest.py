@@ -64,7 +64,8 @@ async def seeded(session_factory):
         db.add(Product(
             business_profile_id=bp.id, sku="SKU-MILK", name="Milk 500ml",
             category="Groceries", supplier="Acme", barcode="BC-MILK",
-            mrp=50, buy_price=40, sell_price=50, gst_rate=5, qty_bought=100, reorder_level=10,
+            mrp=50, buy_price=40, sell_price=50, gst_rate=5, qty_bought=100,
+            stock_cached=100, reorder_level=10,
         ))
         await db.commit()
     return session_factory
@@ -85,7 +86,7 @@ async def client(seeded):
 
     app.dependency_overrides[get_db] = _get_db
     transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as c:
+    async with AsyncClient(transport=transport, base_url="http://localhost") as c:
         yield c
     app.dependency_overrides.clear()
     clear_revoked_tokens()

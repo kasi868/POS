@@ -28,8 +28,9 @@ services own business rules.
 ## Run It
 
 ```bash
-cp .env.example .env
+notepad .env
 # Generate a real key: openssl rand -hex 32 -> SECRET_KEY
+# Set DATABASE_URL to the same PostgreSQL database used by the ERP backend.
 
 pip install -r requirements.txt
 
@@ -41,24 +42,15 @@ uvicorn app.main:app --reload
 
 Swagger UI is available at `http://localhost:8000/docs`.
 
-Or run everything with Docker:
-
-```bash
-docker compose up --build
-```
-
-If you run host-side scripts against the Dockerized database, keep
-`POSTGRES_HOST=localhost` and use `POSTGRES_PORT=5431`, because Compose publishes
-PostgreSQL from container port `5432` to host port `5431`.
-
 ## Database Bootstrap
 
 On FastAPI lifespan startup the app:
 
 - connects to PostgreSQL with retry logic;
-- best-effort creates the configured database when supported;
+- uses the existing ERP database configured by `DATABASE_URL`;
 - imports all ORM models;
 - creates only missing tables with `Base.metadata.create_all(checkfirst=True)`;
+- adds safe POS compatibility columns to existing ERP tables when needed;
 - uses PostgreSQL advisory locks around schema creation;
 - disposes the async engine on shutdown.
 
@@ -89,23 +81,13 @@ store before running multiple API workers.
 Settings are loaded with Pydantic Settings v2 from:
 
 - `.env`
-- `.env.local`
-- `.env.development`
-- `.env.production`
-- `.env.test`
 
 Production mode validates that `DEBUG=false`, `SECRET_KEY` is rotated, and
 wildcard CORS/trusted hosts are not used.
 
 Key operational variables:
 
-- `POSTGRES_HOST`
-- `POSTGRES_PORT`
-- `POSTGRES_DB`
-- `POSTGRES_USER`
-- `POSTGRES_PASSWORD`
-- `DATABASE_URL_OVERRIDE` for unusual deployments only
-- `AUTO_CREATE_DATABASE` / `AUTO_CREATE_TABLES`
+- `DATABASE_URL` / `ERP_DATABASE_URL` / `DATABASE_URL_OVERRIDE`
 - `DB_INIT_RETRIES` / `DB_INIT_RETRY_SECONDS`
 - `TRUSTED_HOSTS`
 - `ENABLE_HTTPS_REDIRECT`

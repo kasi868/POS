@@ -1,0 +1,3 @@
+2026-07-14 14:11:12,332 INFO [pos_api.db] [request_id=-] SQLAlchemy metadata loaded with 22 tables
+2026-07-14 14:11:24,543 INFO [pos_api.db] [request_id=-] Database verification completed: 22 tables, 23 expected indexes, 53 foreign keys
+2026-07-14 14:11:24,545 INFO [pos_api.db] [request_id=-] Database initialization completed

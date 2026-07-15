@@ -56,16 +56,24 @@ def _token_expires_at(payload: dict) -> datetime | None:
 
 @router.post("/login", response_model=Token)
 async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)):
-    if is_login_locked(payload.employee_code):
+    employee_code = payload.employee_code.strip().upper()
+    if is_login_locked(employee_code):
         raise UnauthorizedError("Account temporarily locked")
     repo = StaffRepository(db)
-    staff = await repo.get_by_code(payload.employee_code)
-    if not staff or not verify_password(payload.password, staff.password_hash):
-        record_login_failure(payload.employee_code)
-        raise UnauthorizedError("Invalid credentials")
+    staff = await repo.get_by_code(employee_code)
+    if not staff:
+        record_login_failure(employee_code)
+        raise UnauthorizedError("Incorrect Employee Code", code="INVALID_EMPLOYEE_CODE")
+    if not verify_password(payload.password, staff.password_hash):
+        record_login_failure(employee_code)
+        raise UnauthorizedError("Incorrect Password", code="INVALID_PASSWORD")
     if not staff.is_active:
-        raise UnauthorizedError("Account is inactive")
-    clear_login_failures(payload.employee_code)
+        raise UnauthorizedError("Account is inactive", code="ACCOUNT_INACTIVE")
+    if not staff.business_profile_id:
+        raise UnauthorizedError("Business access is not configured", code="BUSINESS_ACCESS_DENIED")
+    if staff.outlet_id is None:
+        raise UnauthorizedError("Outlet access is not configured", code="OUTLET_ACCESS_DENIED")
+    clear_login_failures(employee_code)
     staff.last_login_at = datetime.now(timezone.utc)
     await db.flush()
     return _issue(staff)
@@ -111,8 +119,11 @@ async def change_password(
     user: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    if not verify_password(payload.old_password, user.staff.password_hash):
+    staff = await StaffRepository(db).get(user.id)
+    if not staff or not staff.is_active:
+        raise UnauthorizedError("Account not found or inactive")
+    if not verify_password(payload.old_password, staff.password_hash):
         raise UnauthorizedError("Old password is incorrect")
-    user.staff.password_hash = hash_password(payload.new_password)
+    staff.password_hash = hash_password(payload.new_password)
     await db.flush()
     return Message(detail="Password updated")

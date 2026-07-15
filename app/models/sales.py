@@ -116,6 +116,10 @@ class Invoice(Base, TimestampMixin):
     status: Mapped[str] = mapped_column(String(60), nullable=False, default="Unpaid")
     payment_method: Mapped[Optional[str]] = mapped_column(String(30))
 
+    items: Mapped[list["InvoiceItem"]] = relationship(
+        back_populates="invoice", cascade="all, delete-orphan", lazy="selectin"
+    )
+
     @property
     def grand_total(self) -> float:
         return (
@@ -124,6 +128,31 @@ class Invoice(Base, TimestampMixin):
             + float(self.sgst)
             + float(self.igst)
         )
+
+
+class InvoiceItem(Base, TimestampMixin):
+    __tablename__ = "invoice_items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    invoice_id: Mapped[int] = mapped_column(
+        ForeignKey("invoices.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    order_item_id: Mapped[Optional[int]] = mapped_column(ForeignKey("order_items.id"))
+    product_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    product_name: Mapped[str] = mapped_column(String(180), nullable=False)
+    barcode: Mapped[Optional[str]] = mapped_column(String(80))
+    sku: Mapped[Optional[str]] = mapped_column(String(80))
+    category: Mapped[Optional[str]] = mapped_column(String(100))
+    quantity: Mapped[float] = mapped_column(Numeric(12, 3), nullable=False)
+    unit_price: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False)
+    discount_pct: Mapped[float] = mapped_column(Numeric(5, 2), nullable=False, default=0)
+    discount_amount: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False, default=0)
+    tax_rate: Mapped[float] = mapped_column(Numeric(5, 2), nullable=False, default=0)
+    tax_amount: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False, default=0)
+    total: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False)
+    mrp: Mapped[Optional[float]] = mapped_column(Numeric(12, 2))
+
+    invoice: Mapped["Invoice"] = relationship(back_populates="items")
 
 
 class Payment(Base, TimestampMixin):
@@ -217,6 +246,7 @@ class AuditLog(Base):
     __tablename__ = "audit_logs"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    business_profile_id: Mapped[Optional[int]] = mapped_column(ForeignKey("business_profiles.id"), index=True)
     action: Mapped[str] = mapped_column(String(80), nullable=False)
     entity_type: Mapped[str] = mapped_column(String(80), nullable=False)
     entity_id: Mapped[str] = mapped_column(String(80), nullable=False)
@@ -224,3 +254,10 @@ class AuditLog(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+
+
+class DocumentSequence(Base, TimestampMixin):
+    __tablename__ = "document_sequences"
+
+    family: Mapped[str] = mapped_column(String(30), primary_key=True)
+    next_value: Mapped[int] = mapped_column(Integer, nullable=False, default=1)

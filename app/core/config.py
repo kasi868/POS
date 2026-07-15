@@ -1,33 +1,22 @@
 """Application configuration loaded from environment variables."""
 from enum import Enum
 from functools import lru_cache
-from pathlib import Path
 from typing import List
-from urllib.parse import quote_plus
 
-from pydantic import Field, computed_field, field_validator, model_validator
+from pydantic import AliasChoices, Field, computed_field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
 class Environment(str, Enum):
     DEVELOPMENT = "development"
     TESTING = "testing"
     PRODUCTION = "production"
-    DOCKER = "docker"
     CI = "ci"
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=(
-            PROJECT_ROOT / ".env",
-            PROJECT_ROOT / ".env.local",
-            PROJECT_ROOT / ".env.development",
-            PROJECT_ROOT / ".env.production",
-            PROJECT_ROOT / ".env.test",
-        ),
+        env_file=".env",
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
@@ -41,20 +30,22 @@ class Settings(BaseSettings):
     DEBUG: bool = False
 
     # --- Database ---
-    DATABASE_URL_OVERRIDE: str | None = None
-    POSTGRES_HOST: str = "localhost"
-    POSTGRES_PORT: int = Field(default=5432, ge=1, le=65535)
-    POSTGRES_DB: str = Field(default="pos_erp", min_length=1)
-    POSTGRES_USER: str = Field(default="pos", min_length=1)
-    POSTGRES_PASSWORD: str = Field(default="pos", min_length=1)
-    POSTGRES_DRIVER: str = "postgresql+asyncpg"
+    RAW_DATABASE_URL: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "DATABASE_URL_OVERRIDE",
+            "DATABASE_URL",
+            "ERP_DATABASE_URL",
+        ),
+    )
     DB_ECHO: bool = False
     DB_POOL_SIZE: int = 10
     DB_MAX_OVERFLOW: int = 20
     DB_INIT_RETRIES: int = Field(default=5, ge=1, le=30)
     DB_INIT_RETRY_SECONDS: float = Field(default=1.0, ge=0.1, le=30)
-    AUTO_CREATE_DATABASE: bool = True
-    AUTO_CREATE_TABLES: bool = True
+    DB_HEALTH_TIMEOUT_SECONDS: float = Field(default=5.0, ge=0.5, le=30)
+    AUTO_CREATE_DATABASE: bool = False
+    AUTO_CREATE_TABLES: bool = False
 
     # --- Security ---
     SECRET_KEY: str = Field(default="CHANGE_ME_IN_PRODUCTION_use_openssl_rand_hex_32")
@@ -72,6 +63,7 @@ class Settings(BaseSettings):
     RATE_LIMIT_ENABLED: bool = True
     RATE_LIMIT_REQUESTS: int = Field(default=120, ge=1, le=10000)
     RATE_LIMIT_WINDOW_SECONDS: int = Field(default=60, ge=1, le=3600)
+    POS_GLOBAL_PRODUCT_CATALOG: bool = True
 
     # --- Logging ---
     LOG_LEVEL: str = "INFO"
@@ -93,17 +85,26 @@ class Settings(BaseSettings):
     @computed_field
     @property
     def DATABASE_URL(self) -> str:
-        """Async SQLAlchemy URL generated from validated DB settings."""
-        if self.DATABASE_URL_OVERRIDE:
-            return self.DATABASE_URL_OVERRIDE
-        user = quote_plus(self.POSTGRES_USER)
-        password = quote_plus(self.POSTGRES_PASSWORD)
-        host = self.POSTGRES_HOST
-        database = quote_plus(self.POSTGRES_DB)
-        return (
-            f"{self.POSTGRES_DRIVER}://{user}:{password}"
-            f"@{host}:{self.POSTGRES_PORT}/{database}"
-        )
+        """Async SQLAlchemy URL generated from the shared ERP database URL."""
+        if not self.RAW_DATABASE_URL:
+            raise ValueError("DATABASE_URL must be set to the shared ERP PostgreSQL database")
+        return self._as_async_postgres_url(self.RAW_DATABASE_URL)
+
+    @staticmethod
+    def _as_async_postgres_url(value: str) -> str:
+        normalized = value.strip()
+        if normalized.startswith("postgresql://"):
+            return normalized.replace("postgresql://", "postgresql+asyncpg://", 1)
+        if normalized.startswith("postgres://"):
+            return normalized.replace("postgres://", "postgresql+asyncpg://", 1)
+        return normalized
+
+    @field_validator("RAW_DATABASE_URL", mode="before")
+    @classmethod
+    def empty_database_url_to_none(cls, value):
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
     @field_validator("DEBUG", mode="before")
     @classmethod
@@ -121,13 +122,6 @@ class Settings(BaseSettings):
             raise ValueError(f"LOG_LEVEL must be one of {sorted(allowed)}")
         return normalized
 
-    @field_validator("POSTGRES_DRIVER")
-    @classmethod
-    def validate_postgres_driver(cls, value: str) -> str:
-        if value != "postgresql+asyncpg" and not value.startswith("sqlite"):
-            raise ValueError("POSTGRES_DRIVER must be postgresql+asyncpg or sqlite")
-        return value
-
     @model_validator(mode="after")
     def validate_production_settings(self):
         if self.is_production:
@@ -139,6 +133,8 @@ class Settings(BaseSettings):
                 raise ValueError("CORS_ORIGINS cannot contain '*' in production")
             if "*" in self.trusted_hosts:
                 raise ValueError("TRUSTED_HOSTS cannot contain '*' in production")
+            if self.AUTO_CREATE_DATABASE or self.AUTO_CREATE_TABLES:
+                raise ValueError("AUTO_CREATE_DATABASE/AUTO_CREATE_TABLES must be false in production")
         return self
 
 

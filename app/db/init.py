@@ -115,6 +115,7 @@ class DatabaseInitializer:
                         Base.metadata.create_all,
                         checkfirst=True,
                     )
+                    await self._apply_erp_compatibility(connection)
                 finally:
                     await connection.execute(
                         text("SELECT pg_advisory_unlock(hashtext(:key))"),
@@ -128,6 +129,157 @@ class DatabaseInitializer:
                 await connection.run_sync(Base.metadata.create_all, checkfirst=True)
 
         logger.info("Tables created or verified with checkfirst=True")
+
+    async def _apply_erp_compatibility(self, connection) -> None:
+        """Add POS-required columns when booting against the ERP database.
+
+        The ERP backend owns several shared tables already. SQLAlchemy
+        `create_all(checkfirst=True)` creates missing tables, but it never
+        alters existing tables. These additions are intentionally nullable or
+        defaulted so they are safe for existing ERP rows and idempotent across
+        restarts.
+        """
+        if self._engine.dialect.name != "postgresql":
+            return
+
+        statements = [
+            """
+            ALTER TABLE products
+            ADD COLUMN IF NOT EXISTS barcode VARCHAR(80)
+            """,
+            """
+            ALTER TABLE products
+            ADD COLUMN IF NOT EXISTS damaged_qty NUMERIC(12, 3) NOT NULL DEFAULT 0
+            """,
+            """
+            ALTER TABLE products
+            ADD COLUMN IF NOT EXISTS returned_damaged_qty NUMERIC(12, 3) NOT NULL DEFAULT 0
+            """,
+            """
+            ALTER TABLE products
+            ADD COLUMN IF NOT EXISTS stock_cached NUMERIC(14, 3) NOT NULL DEFAULT 0
+            """,
+            """
+            ALTER TABLE orders
+            ADD COLUMN IF NOT EXISTS staff_id INTEGER REFERENCES staff(id)
+            """,
+            """
+            ALTER TABLE invoices
+            ADD COLUMN IF NOT EXISTS staff_id INTEGER REFERENCES staff(id)
+            """,
+            """
+            ALTER TABLE invoices
+            ADD COLUMN IF NOT EXISTS payment_method VARCHAR(30)
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS ix_products_business_barcode
+            ON products (business_profile_id, barcode)
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS ix_products_name
+            ON products (name)
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS ix_orders_staff_id
+            ON orders (staff_id)
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS ix_invoices_staff_id
+            ON invoices (staff_id)
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS inventory_ledger (
+                id SERIAL PRIMARY KEY,
+                product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+                business_profile_id INTEGER NULL REFERENCES business_profiles(id),
+                outlet_id INTEGER NULL REFERENCES outlets(id),
+                type VARCHAR(30) NOT NULL,
+                quantity NUMERIC(12, 3) NOT NULL,
+                idempotency_key TEXT NULL,
+                user_id VARCHAR(80) NULL,
+                source VARCHAR(40) NULL,
+                reference_type VARCHAR(40) NULL,
+                reference_id VARCHAR(80) NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            )
+            """,
+            """
+            ALTER TABLE inventory_ledger
+                ADD COLUMN IF NOT EXISTS idempotency_key TEXT,
+                ADD COLUMN IF NOT EXISTS user_id VARCHAR(80),
+                ADD COLUMN IF NOT EXISTS source VARCHAR(40)
+            """,
+            """
+            ALTER TABLE inventory_ledger
+                ALTER COLUMN reference_id TYPE VARCHAR(80)
+                USING reference_id::text
+            """,
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_inventory_ledger_idempotency_key
+            ON inventory_ledger (idempotency_key)
+            WHERE idempotency_key IS NOT NULL
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS ix_inventory_ledger_user_id
+            ON inventory_ledger (user_id)
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS ix_inventory_ledger_source
+            ON inventory_ledger (source)
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS ix_inventory_ledger_product_id
+            ON inventory_ledger (product_id)
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS ix_inventory_ledger_business_profile_id
+            ON inventory_ledger (business_profile_id)
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS ix_inventory_ledger_reference
+            ON inventory_ledger (reference_type, reference_id)
+            """,
+            """
+            INSERT INTO inventory_ledger (product_id, business_profile_id, outlet_id, type, quantity, reference_type, reference_id)
+            SELECT p.id, p.business_profile_id, NULL, 'PURCHASE', p.qty_bought, 'LEGACY_BACKFILL', p.id
+            FROM products p
+            WHERE COALESCE(p.qty_bought, 0) <> 0
+            AND NOT EXISTS (
+                SELECT 1 FROM inventory_ledger il
+                WHERE il.product_id = p.id AND il.reference_type = 'LEGACY_BACKFILL' AND il.type = 'PURCHASE'
+            )
+            """,
+            """
+            INSERT INTO inventory_ledger (product_id, business_profile_id, outlet_id, type, quantity, reference_type, reference_id)
+            SELECT p.id, p.business_profile_id, NULL, 'SALE', -p.qty_sold, 'LEGACY_BACKFILL', p.id
+            FROM products p
+            WHERE COALESCE(p.qty_sold, 0) <> 0
+            AND NOT EXISTS (
+                SELECT 1 FROM inventory_ledger il
+                WHERE il.product_id = p.id AND il.reference_type = 'LEGACY_BACKFILL' AND il.type = 'SALE'
+            )
+            """,
+            """
+            UPDATE products
+            SET stock_cached = COALESCE(stock_totals.stock, 0)
+            FROM (
+                SELECT product_id, COALESCE(SUM(quantity), 0) AS stock
+                FROM inventory_ledger
+                GROUP BY product_id
+            ) stock_totals
+            WHERE products.id = stock_totals.product_id
+            """,
+            """
+            UPDATE products
+            SET stock_cached = 0
+            WHERE id NOT IN (SELECT DISTINCT product_id FROM inventory_ledger)
+            """,
+        ]
+
+        for statement in statements:
+            await connection.execute(text(statement))
+        logger.info("ERP compatibility columns verified")
 
     def _verify_metadata_populated(self) -> None:
         table_count = len(Base.metadata.tables)

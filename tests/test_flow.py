@@ -28,7 +28,7 @@ async def test_sales_manager_creates_sales_person_only(client):
         "employee_code": "SP100",
         "full_name": "New SP",
         "phone": "9876543210",
-        "password": "secret",
+        "password": "Secret@123",
     })
     assert r.status_code == 201, r.text
     created = r.json()
@@ -38,7 +38,7 @@ async def test_sales_manager_creates_sales_person_only(client):
     assert created["active"] is True
     # forbidden: SM cannot create SM
     r2 = await client.post("/api/v1/staff", headers=sm, json={
-        "role": "sales_manager", "employee_code": "SM100", "full_name": "Nope", "password": "secret",
+        "role": "sales_manager", "employee_code": "SM100", "full_name": "Nope", "password": "Secret@123",
     })
     assert r2.status_code == 403
 
@@ -88,6 +88,14 @@ async def test_billing_and_reversal_flow(client):
     inv = r.json()
     invoice_id = inv["id"]
     assert inv["is_reverse"] is False
+    assert inv["items"][0]["product_name"] == "Milk 500ml"
+    assert inv["items"][0]["barcode"] == "BC-MILK"
+    assert inv["items"][0]["sku"] == "SKU-MILK"
+    assert inv["items"][0]["category"] == "Groceries"
+    assert inv["items"][0]["quantity"] == "2.000"
+    assert inv["items"][0]["unit_price"] == "50.00"
+    assert inv["items"][0]["tax_rate"] == "5.00"
+    assert inv["items"][0]["mrp"] == "50.00"
 
     # submit a return for 1 unit
     r = await client.post("/api/v1/returns", headers=sp, json={
@@ -137,7 +145,7 @@ async def test_revenue_report_returns_enriched_role_scoped_staff(client):
             "employee_code": "SP200",
             "full_name": "Arjun Kumar",
             "phone": "9876543210",
-            "password": "secret1",
+            "password": "Secret@123",
         },
     )
     assert created.status_code == 201, created.text

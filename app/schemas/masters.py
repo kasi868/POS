@@ -1,6 +1,7 @@
 """Request/response schemas for master-data resources."""
 from datetime import date, datetime
 from decimal import Decimal
+import re
 from typing import Optional
 
 from pydantic import BaseModel, EmailStr, Field, computed_field, field_validator
@@ -13,12 +14,84 @@ from app.schemas.common import ORMModel
 class StaffCreate(BaseModel):
     role: Role
     employee_code: str = Field(min_length=1, max_length=40)
-    full_name: str = Field(min_length=1, max_length=180)
+    full_name: str = Field(min_length=2, max_length=80)
     phone: Optional[str] = None
     email: Optional[EmailStr] = None
-    password: str = Field(min_length=6, max_length=128)
+    password: str = Field(min_length=8, max_length=64)
     outlet_id: Optional[int] = None
     joining_date: Optional[date] = None
+
+    @field_validator("employee_code", mode="before")
+    @classmethod
+    def normalize_employee_code(cls, value):
+        if isinstance(value, str):
+            return value.strip().upper()
+        return value
+
+    @field_validator("employee_code")
+    @classmethod
+    def validate_employee_code(cls, value):
+        if not re.fullmatch(r"[A-Z0-9_-]{2,40}", value):
+            raise ValueError("Employee code may contain only letters, numbers, underscore, or hyphen")
+        return value
+
+    @field_validator("full_name", mode="before")
+    @classmethod
+    def normalize_full_name(cls, value):
+        if isinstance(value, str):
+            return " ".join(value.strip().split())
+        return value
+
+    @field_validator("full_name")
+    @classmethod
+    def validate_full_name(cls, value):
+        if not value or not value.strip():
+            raise ValueError("Employee name is required")
+        return value
+
+    @field_validator("phone", mode="before")
+    @classmethod
+    def normalize_phone(cls, value):
+        if value is None:
+            return value
+        if isinstance(value, str):
+            value = value.strip()
+            if value.startswith("+91"):
+                value = value[3:]
+            return value
+        return value
+
+    @field_validator("phone")
+    @classmethod
+    def validate_phone(cls, value):
+        if value in (None, ""):
+            return None
+        if not re.fullmatch(r"[6-9]\d{9}", value):
+            raise ValueError("Enter a valid 10 digit Indian mobile number")
+        if len(set(value)) == 1 or value == "1234567890":
+            raise ValueError("Enter a valid 10 digit Indian mobile number")
+        return value
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_email(cls, value):
+        if isinstance(value, str):
+            value = value.strip().lower()
+            return value or None
+        return value
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, value):
+        checks = [
+            re.search(r"[A-Z]", value),
+            re.search(r"[a-z]", value),
+            re.search(r"\d", value),
+            re.search(r"[^A-Za-z0-9]", value),
+        ]
+        if not all(checks):
+            raise ValueError("Password must include uppercase, lowercase, number, and special character")
+        return value
 
 
 class StaffUpdate(BaseModel):
@@ -171,6 +244,7 @@ class ScanResult(BaseModel):
     product_id: int
     product_name: str
     quantity: Decimal = Decimal("1")
+    current_stock: Decimal
     price: Decimal
     discount_pct: Decimal
     gst_rate: Decimal

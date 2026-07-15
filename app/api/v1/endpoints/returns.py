@@ -20,14 +20,22 @@ from app.schemas.transactions import (
     ReturnStatusUpdate,
 )
 from app.services.returns import ReturnService
+from app.services.common import retry_on_deadlock
 
 router = APIRouter(prefix="/returns", tags=["returns"])
 SP = require_roles(Role.SALES_PERSON)
 BM_SM = require_roles(Role.BRANCH_MANAGER, Role.SALES_MANAGER)
 
 DAMAGE_TYPES = [
-    "broken", "expired", "leaking", "torn_packaging",
-    "manufacturing_defect", "crushed", "wrong_item", "other",
+    "damaged",
+    "expired",
+    "wrong_product",
+    "manufacturing_defect",
+    "billing_error",
+    "quality_issue",
+    "customer_changed_mind",
+    "delivery_issue",
+    "other",
 ]
 
 
@@ -41,14 +49,18 @@ async def lookup(payload: ReturnLookup, db: AsyncSession = Depends(get_db), user
     inv_repo = InvoiceRepository(db)
     if payload.invoice_number:
         obj = await inv_repo.get_by_number(payload.invoice_number)
-        if obj:
+        if obj and obj.business_profile_id == user.business_profile_id and obj.outlet_id == user.outlet_id:
             return obj
     if payload.barcode:
-        product = await ProductRepository(db).get_by_barcode(payload.barcode)
+        product = await ProductRepository(db).get_by_barcode(
+            payload.barcode,
+            business_profile_id=user.business_profile_id,
+        )
         if product:
             obj = await inv_repo.latest_sale_containing_product(
                 product_id=product.id,
                 outlet_id=user.outlet_id,
+                business_profile_id=user.business_profile_id,
             )
             if obj:
                 return obj
@@ -56,6 +68,7 @@ async def lookup(payload: ReturnLookup, db: AsyncSession = Depends(get_db), user
 
 
 @router.post("", response_model=ReturnOut, status_code=201)
+@retry_on_deadlock()
 async def submit_return(payload: ReturnCreate, db: AsyncSession = Depends(get_db), user: CurrentUser = Depends(SP)):
     return await ReturnService(db, user).submit(payload)
 
@@ -72,23 +85,27 @@ async def list_returns(
             skip=pagination.skip,
             limit=pagination.limit,
             staff_id=user.id,
+            business_profile_id=user.business_profile_id,
         )
-    return await repo.list(skip=pagination.skip, limit=pagination.limit)
+    return await repo.list(
+        skip=pagination.skip,
+        limit=pagination.limit,
+        business_profile_id=user.business_profile_id,
+    )
 
 
 @router.get("/{rid}", response_model=ReturnOut)
-async def get_return(rid: int, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
-    obj = await ReturnRepository(db).get(rid)
-    if not obj:
-        raise NotFoundError("Return not found")
-    return obj
+async def get_return(rid: int, db: AsyncSession = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+    return await ReturnService(db, user).get_visible(rid)
 
 
 @router.patch("/{rid}/status", response_model=ReturnOut)
+@retry_on_deadlock()
 async def set_status(rid: int, payload: ReturnStatusUpdate, db: AsyncSession = Depends(get_db), user: CurrentUser = Depends(BM_SM)):
     return await ReturnService(db, user).set_status(rid, payload.status)
 
 
 @router.post("/{rid}/process", response_model=ReturnOut)
+@retry_on_deadlock()
 async def process_return(rid: int, inter_state: bool = False, db: AsyncSession = Depends(get_db), user: CurrentUser = Depends(require_roles(Role.BRANCH_MANAGER))):
     return await ReturnService(db, user).process(rid, inter_state)

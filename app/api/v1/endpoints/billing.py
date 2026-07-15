@@ -1,7 +1,7 @@
 """POS billing, invoice, and payment endpoints."""
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Header, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import CurrentUser, get_current_user, require_roles
@@ -25,10 +25,19 @@ from app.schemas.transactions import (
     PaymentOut,
 )
 from app.services.billing import BillingService
+from app.services.idempotency import begin_idempotent_request, complete_idempotent_request
 
 router = APIRouter(tags=["billing"])
 SP = require_roles(Role.SALES_PERSON)
 BM_SM = require_roles(Role.BRANCH_MANAGER, Role.SALES_MANAGER)
+
+
+def _can_see_invoice(invoice, user: CurrentUser) -> bool:
+    if invoice.business_profile_id != user.business_profile_id:
+        return False
+    if user.role == Role.SALES_PERSON:
+        return invoice.staff_id == user.id and invoice.outlet_id == user.outlet_id
+    return True
 
 
 # ------------------------------ POS Cart ------------------------------
@@ -80,8 +89,25 @@ async def cart_totals(order_id: int, inter_state: bool = False, db: AsyncSession
 
 
 @router.post("/pos/cart/{order_id}/checkout", response_model=InvoiceOut)
-async def checkout(order_id: int, payload: CheckoutRequest, db: AsyncSession = Depends(get_db), user: CurrentUser = Depends(SP)):
-    return await BillingService(db, user).checkout(order_id, payload)
+async def checkout(
+    order_id: int,
+    payload: CheckoutRequest,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(SP),
+):
+    idem = await begin_idempotent_request(
+        db,
+        idempotency_key,
+        f"POS:POST:/pos/cart/{order_id}/checkout",
+        {"order_id": order_id, **payload.model_dump()},
+    )
+    if idem.replay_body is not None:
+        return idem.replay_body
+    invoice = await BillingService(db, user).checkout(order_id, payload)
+    response = InvoiceOut.model_validate(invoice).model_dump(mode="json")
+    complete_idempotent_request(idem, response, status.HTTP_201_CREATED)
+    return response
 
 
 # ------------------------------ Invoices ------------------------------
@@ -93,32 +119,40 @@ async def list_invoices(
 ):
     repo = InvoiceRepository(db)
     if user.role == Role.SALES_PERSON:
-        return await repo.list_for_staff(user.id, pagination.skip, pagination.limit)
-    return await repo.list(skip=pagination.skip, limit=pagination.limit)
+        return await repo.list_for_staff(user.id, pagination.skip, pagination.limit, cursor=pagination.cursor)
+    return await repo.list_for_business(
+        user.business_profile_id,
+        pagination.skip,
+        pagination.limit,
+        cursor=pagination.cursor,
+    )
 
 
 @router.get("/invoices/number/{invoice_number}", response_model=InvoiceOut)
-async def invoice_by_number(invoice_number: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+async def invoice_by_number(invoice_number: str, db: AsyncSession = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
     obj = await InvoiceRepository(db).get_by_number(invoice_number)
-    if not obj:
+    if not obj or not _can_see_invoice(obj, user):
         raise NotFoundError("Invoice not found")
     return obj
 
 
 @router.get("/invoices/{iid}", response_model=InvoiceOut)
-async def get_invoice(iid: int, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
-    obj = await InvoiceRepository(db).get(iid)
-    if not obj:
+async def get_invoice(iid: int, db: AsyncSession = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+    obj = await InvoiceRepository(db).get_with_items(iid)
+    if not obj or not _can_see_invoice(obj, user):
         raise NotFoundError("Invoice not found")
     return obj
 
 
 @router.get("/invoices/{iid}/payments", response_model=list[PaymentOut])
-async def invoice_payments(iid: int, db: AsyncSession = Depends(get_db), user=Depends(BM_SM)):
+async def invoice_payments(iid: int, db: AsyncSession = Depends(get_db), user: CurrentUser = Depends(BM_SM)):
+    obj = await InvoiceRepository(db).get_visible(iid, user.business_profile_id)
+    if not obj:
+        raise NotFoundError("Invoice not found")
     return await PaymentRepository(db).list(limit=100, invoice_id=iid)
 
 
 # ------------------------------ Payments ------------------------------
 @router.get("/payments/summary", response_model=list[PaymentMethodSummary])
-async def payments_summary(db: AsyncSession = Depends(get_db), user=Depends(BM_SM)):
-    return await PaymentRepository(db).summary_by_method()
+async def payments_summary(db: AsyncSession = Depends(get_db), user: CurrentUser = Depends(BM_SM)):
+    return await PaymentRepository(db).summary_by_method(user.business_profile_id)

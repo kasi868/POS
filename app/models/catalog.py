@@ -5,11 +5,14 @@ from typing import Optional
 from sqlalchemy import (
     Boolean,
     Date,
+    Enum,
     ForeignKey,
     Integer,
+    JSON,
     Numeric,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -42,12 +45,16 @@ class Supplier(Base, TimestampMixin):
 
 class Product(Base, TimestampMixin):
     __tablename__ = "products"
+    __table_args__ = (
+        UniqueConstraint("business_profile_id", "sku", name="uq_products_business_sku"),
+        UniqueConstraint("business_profile_id", "barcode", name="uq_products_business_barcode"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     business_profile_id: Mapped[Optional[int]] = mapped_column(
         ForeignKey("business_profiles.id")
     )
-    sku: Mapped[str] = mapped_column(String(80), nullable=False, unique=True, index=True)
+    sku: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(180), nullable=False)
     category_id: Mapped[Optional[int]] = mapped_column(ForeignKey("categories.id"))
     supplier_id: Mapped[Optional[int]] = mapped_column(ForeignKey("suppliers.id"))
@@ -64,6 +71,7 @@ class Product(Base, TimestampMixin):
     mrp: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False)
     buy_price: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False)
     sell_price: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False)
+    stock_cached: Mapped[float] = mapped_column(Numeric(14, 3), nullable=False, default=0)
     gst_rate: Mapped[float] = mapped_column(Numeric(5, 2), nullable=False, default=18)
     reorder_level: Mapped[float] = mapped_column(Numeric(12, 3), nullable=False, default=0)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
@@ -86,12 +94,54 @@ class Product(Base, TimestampMixin):
         Returned-damaged units are excluded from this sum: they were already
         removed when sold, and they never re-enter sellable stock.
         """
-        return float(self.qty_bought) - float(self.qty_sold) - float(self.damaged_qty)
+        return float(self.stock_cached)
 
     @property
     def total_damaged(self) -> float:
         """All damaged units, whichever side of the counter they broke on."""
         return float(self.damaged_qty) + float(self.returned_damaged_qty)
+
+
+class InventoryLedger(Base, TimestampMixin):
+    __tablename__ = "inventory_ledger"
+    TYPES = ("PURCHASE", "SALE", "RETURN", "DAMAGE", "ADJUSTMENT")
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    business_profile_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("business_profiles.id"), index=True
+    )
+    outlet_id: Mapped[Optional[int]] = mapped_column(ForeignKey("outlets.id"), index=True)
+    type: Mapped[str] = mapped_column(
+        Enum(
+            *TYPES,
+            name="inventory_ledger_type",
+            native_enum=True,
+            create_constraint=False,
+            create_type=False,
+        ),
+        nullable=False,
+        index=True,
+    )
+    quantity: Mapped[float] = mapped_column(Numeric(12, 3), nullable=False)
+    idempotency_key: Mapped[Optional[str]] = mapped_column(Text, unique=True)
+    user_id: Mapped[Optional[str]] = mapped_column(String(80), index=True)
+    source: Mapped[Optional[str]] = mapped_column(String(40), index=True)
+    reference_type: Mapped[Optional[str]] = mapped_column(String(40), index=True)
+    reference_id: Mapped[Optional[str]] = mapped_column(String(80), index=True)
+
+
+class IdempotencyKey(Base, TimestampMixin):
+    __tablename__ = "idempotency_keys"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    key: Mapped[str] = mapped_column(String(255), nullable=False, unique=True, index=True)
+    endpoint: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    response_body: Mapped[Optional[dict]] = mapped_column(JSON)
+    status_code: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
 
 class ProductQuantity(Base, TimestampMixin):

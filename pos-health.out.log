@@ -1,0 +1,5 @@
+2026-07-13 12:13:05,944 INFO [pos_api.db] [request_id=-] SQLAlchemy metadata loaded with 22 tables
+2026-07-13 12:13:17,891 INFO [pos_api.db] [request_id=-] Database verification completed: 22 tables, 23 expected indexes, 53 foreign keys
+2026-07-13 12:13:17,891 INFO [pos_api.db] [request_id=-] Database initialization completed
+2026-07-13 12:13:20,218 INFO [pos_api.request] [request_id=bc80cd69-e0f7-4219-a54a-1696fa6db0ca] GET /health -> 200 1777.18ms
+INFO:     127.0.0.1:65227 - "GET /health HTTP/1.1" 200 OK

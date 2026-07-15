@@ -215,6 +215,7 @@ async def seed() -> None:
                 "supplier": supplier.name,
                 "qty_bought": Decimal("100.000"),
                 "qty_sold": Decimal("2.000"),
+                "stock_cached": Decimal("98.000"),
                 "unit_type": "pieces",
                 "unit_label": "Pieces",
                 "mrp": Decimal("50.00"),

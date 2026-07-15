@@ -73,14 +73,14 @@ async def seed() -> None:
                 category_id=cat.id, supplier_id=sup.id, category="Groceries",
                 supplier="Acme Distributors", barcode="8901234567890",
                 mrp=50, buy_price=40, sell_price=50, gst_rate=5,
-                qty_bought=200, reorder_level=20,
+                qty_bought=200, stock_cached=200, reorder_level=20,
             ),
             Product(
                 business_profile_id=bp.id, sku="SKU-BREAD", name="Bread",
                 category_id=cat.id, supplier_id=sup.id, category="Groceries",
                 supplier="Acme Distributors", barcode="8901234567891",
                 mrp=40, buy_price=30, sell_price=40, gst_rate=5,
-                qty_bought=150, reorder_level=15,
+                qty_bought=150, stock_cached=150, reorder_level=15,
             ),
         ])
         await db.commit()

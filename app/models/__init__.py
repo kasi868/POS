@@ -2,6 +2,8 @@
 from app.models.catalog import (  # noqa: F401
     Category,
     DamagedInventory,
+    IdempotencyKey,
+    InventoryLedger,
     Product,
     ProductDiscount,
     ProductQuantity,
@@ -33,6 +35,8 @@ __all__ = [
     "Product",
     "ProductQuantity",
     "ProductDiscount",
+    "InventoryLedger",
+    "IdempotencyKey",
     "DamagedInventory",
     "Customer",
     "Order",

@@ -3,7 +3,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
 from app.schemas.common import ORMModel
 
@@ -66,6 +66,25 @@ class CheckoutRequest(BaseModel):
 
 
 # ----------------------------- Invoice -----------------------------
+class InvoiceItemOut(ORMModel):
+    id: int
+    invoice_id: int
+    order_item_id: Optional[int]
+    product_id: int
+    product_name: str
+    barcode: Optional[str]
+    sku: Optional[str]
+    category: Optional[str]
+    quantity: Decimal
+    unit_price: Decimal
+    discount_pct: Decimal
+    discount_amount: Decimal
+    tax_rate: Decimal
+    tax_amount: Decimal
+    total: Decimal
+    mrp: Optional[Decimal]
+
+
 class InvoiceOut(ORMModel):
     id: int
     invoice_number: str
@@ -86,6 +105,12 @@ class InvoiceOut(ORMModel):
     status: str
     payment_method: Optional[str]
     created_at: datetime
+    items: List[InvoiceItemOut] = []
+
+    @computed_field
+    @property
+    def lines(self) -> List[InvoiceItemOut]:
+        return self.items
 
 
 # ----------------------------- Payment -----------------------------
@@ -151,12 +176,10 @@ class ReturnLookup(BaseModel):
 
 
 class ReturnItemIn(BaseModel):
-    product_id: int
+    invoice_item_id: Optional[int] = None
+    product_id: Optional[int] = None
     order_item_id: Optional[int] = None
     quantity: Decimal = Field(gt=0)
-    rate: Decimal = Field(ge=0)
-    discount: Decimal = Field(default=Decimal("0"), ge=0)
-    gst_rate: Decimal = Field(default=Decimal("0"), ge=0, le=100)
     damage_type: Optional[str] = None
     remarks: Optional[str] = None
 

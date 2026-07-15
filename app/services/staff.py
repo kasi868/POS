@@ -26,7 +26,7 @@ class StaffService:
         self.user = user
         self.repo = StaffRepository(db)
         self.invoices = InvoiceRepository(db)
-        self.audit = AuditService(db)
+        self.audit = AuditService(db, user.business_profile_id)
 
     async def create(self, payload: StaffCreate) -> Staff:
         allowed = CREATE_MATRIX.get(self.user.role, set())
@@ -36,6 +36,8 @@ class StaffService:
             )
         if await self.repo.get_by_code(payload.employee_code):
             raise ConflictError("employee_code already exists")
+        if payload.email and await self.repo.get_by_email(payload.email):
+            raise ConflictError("email already exists")
 
         manager_id = None
         if payload.role in CREATE_MATRIX[self.user.role]:
@@ -49,7 +51,7 @@ class StaffService:
             employee_code=payload.employee_code,
             full_name=payload.full_name,
             phone=payload.phone,
-            email=payload.email,
+            email=str(payload.email).lower() if payload.email else None,
             password_hash=hash_password(payload.password),
             manager_id=manager_id,
             joining_date=payload.joining_date,

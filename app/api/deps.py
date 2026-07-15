@@ -1,5 +1,8 @@
 """FastAPI dependencies for auth and RBAC."""
 from dataclasses import dataclass
+from datetime import datetime
+from time import monotonic
+from types import SimpleNamespace
 from typing import Iterable, Optional
 
 from fastapi import Depends
@@ -29,6 +32,30 @@ class CurrentUser:
     staff: Staff
 
 
+AUTH_USER_CACHE_TTL_SECONDS = 60
+_auth_user_cache: dict[str, tuple[float, CurrentUser]] = {}
+
+
+def _staff_snapshot(staff: Staff):
+    return SimpleNamespace(
+        id=staff.id,
+        business_profile_id=staff.business_profile_id,
+        outlet_id=staff.outlet_id,
+        role=staff.role,
+        employee_code=staff.employee_code,
+        full_name=staff.full_name,
+        phone=staff.phone,
+        email=staff.email,
+        password_hash=staff.password_hash,
+        manager_id=staff.manager_id,
+        joining_date=staff.joining_date,
+        is_active=staff.is_active,
+        last_login_at=staff.last_login_at,
+        created_at=getattr(staff, "created_at", datetime.utcnow()),
+        updated_at=getattr(staff, "updated_at", None),
+    )
+
+
 async def get_current_user(
     token: Optional[str] = Depends(oauth2_scheme),
     db: AsyncSession = Depends(get_db),
@@ -38,19 +65,29 @@ async def get_current_user(
     payload = decode_token(token)
     if not payload or payload.get("type") != "access":
         raise UnauthorizedError("Invalid or expired token")
-    if is_token_revoked(payload.get("jti")):
+    token_id = payload.get("jti")
+    if is_token_revoked(token_id):
         raise UnauthorizedError("Token has been revoked")
+    now = monotonic()
+    cached = _auth_user_cache.get(token_id)
+    if cached and cached[0] > now:
+        return cached[1]
+    if cached:
+        _auth_user_cache.pop(token_id, None)
     staff_id = int(payload["sub"])
     staff = await db.get(Staff, staff_id)
     if not staff or not staff.is_active:
+        _auth_user_cache.pop(token_id, None)
         raise UnauthorizedError("Account not found or inactive")
-    return CurrentUser(
+    current = CurrentUser(
         id=staff.id,
         role=Role(staff.role),
         business_profile_id=staff.business_profile_id,
         outlet_id=staff.outlet_id,
-        staff=staff,
+        staff=_staff_snapshot(staff),
     )
+    _auth_user_cache[token_id] = (now + AUTH_USER_CACHE_TTL_SECONDS, current)
+    return current
 
 
 def require_roles(*allowed: Role):

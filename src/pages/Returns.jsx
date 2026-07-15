@@ -14,6 +14,7 @@ import {
   Empty,
   Loading,
   ErrorBox,
+  ConfirmModal,
 } from '../components/ui';
 
 /** Mirrors VALID_TRANSITIONS in app/services/returns.py */
@@ -65,11 +66,11 @@ export default function ReturnsPage() {
                 Only a {ROLE_LABEL[ROLES.SP]} may submit a return at the counter. Managers
                 verify, approve, and process.
               </p>
-              <div className="mt-4 rounded-ctl border border-hair bg-raised p-3">
+              {/* <div className="mt-4 rounded-ctl border border-hair bg-raised p-3">
                 <p className="font-mono text-[10.5px] text-mute">
                   POST /returns → requires role sales_person
                 </p>
-              </div>
+              </div> */}
             </Panel>
           )}
 
@@ -167,6 +168,7 @@ function ReturnDetail({ ret, onBack, onChanged }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [interState, setInterState] = useState(false);
+  const [approvedNotice, setApprovedNotice] = useState(false);
 
   const orig = useAsync(() => Invoices.get(ret.original_invoice_id), [ret.original_invoice_id]);
   const rev = useAsync(
@@ -182,7 +184,11 @@ function ReturnDetail({ ret, onBack, onChanged }) {
     setBusy(true);
     try {
       await Returns.setStatus(ret.id, status);
-      toast.ok(`Moved to ${status}`);
+      if (status === 'approved' && user.role === ROLES.BM) {
+        setApprovedNotice(true);
+      } else {
+        toast.ok(`Moved to ${status}`);
+      }
       await onChanged();
     } catch (e) {
       toast.error(e.message);
@@ -406,6 +412,17 @@ function ReturnDetail({ ret, onBack, onChanged }) {
           </div>
         )}
       </Panel>
+
+      <ConfirmModal
+        open={approvedNotice}
+        icon="✓"
+        title="Return Approved"
+        message="Your refund request has been approved successfully. The refund amount will be credited within 3 business days."
+        confirmLabel="Done"
+        cancelLabel="Close"
+        onCancel={() => setApprovedNotice(false)}
+        onConfirm={() => setApprovedNotice(false)}
+      />
     </div>
   );
 }
@@ -467,14 +484,25 @@ function NewReturn({ onCreated }) {
   const [invoice, setInvoice] = useState(null);
   const [looking, setLooking] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [reason, setReason] = useState('');
-  const [rows, setRows] = useState([]); // {product_id, quantity, rate, gst_rate, damage_type}
+  const [reason, setReason] = useState('damaged');
+  const [otherReason, setOtherReason] = useState('');
+  const [rows, setRows] = useState([]);
+  const [attachments, setAttachments] = useState([]);
 
-  const damage = useAsync(() => Returns.damageTypes(), []);
-  const types = damage.data?.damage_types ?? [];
+  const reasons = [
+    ['damaged', 'Damaged'],
+    ['expired', 'Expired'],
+    ['wrong_product', 'Wrong Product'],
+    ['manufacturing_defect', 'Manufacturing Defect'],
+    ['billing_error', 'Billing Error'],
+    ['quality_issue', 'Quality Issue'],
+    ['customer_changed_mind', 'Customer Changed Mind'],
+    ['delivery_issue', 'Delivery Issue'],
+    ['other', 'Other'],
+  ];
 
   const total = useMemo(
-    () => rows.reduce((s, r) => s + Number(r.rate || 0) * Number(r.quantity || 0), 0),
+    () => rows.reduce((s, r) => s + estimateLineRefund(r), 0),
     [rows],
   );
 
@@ -483,13 +511,18 @@ function NewReturn({ onCreated }) {
     if (!invNo.trim()) return;
     setLooking(true);
     try {
-      const inv = await Invoices.byNumber(invNo.trim());
+      const inv = await Returns.lookup({ invoice_number: invNo.trim() });
       if (inv.is_reverse) {
         toast.error('Cannot return against a reversal invoice');
         return;
       }
+      const lines = invoiceLines(inv);
+      if (!lines.length) {
+        toast.error('This invoice has no product lines available for return');
+        return;
+      }
       setInvoice(inv);
-      setRows([{ product_id: '', quantity: 1, rate: '', gst_rate: 5, damage_type: types[0] || 'other' }]);
+      setRows(lines.map((line) => ({ ...line, return_quantity: '' })));
     } catch (e2) {
       toast.error(e2 instanceof ApiError && e2.status === 404 ? 'Invoice not found' : e2.message);
     } finally {
@@ -503,32 +536,41 @@ function NewReturn({ onCreated }) {
 
   async function submit() {
     if (!invoice || !rows.length) return;
-    const bad = rows.find((r) => !r.product_id || !r.rate || Number(r.quantity) <= 0);
-    if (bad) {
-      toast.error('Each line needs a product id, quantity and rate');
+    const selectedRows = rows.filter((r) => Number(r.return_quantity) > 0);
+    if (!selectedRows.length) {
+      toast.error('Enter a return quantity for at least one invoice line');
+      return;
+    }
+    const overLimit = selectedRows.find((r) => Number(r.return_quantity) > Number(lineQty(r)));
+    if (overLimit) {
+      toast.error(`Return quantity cannot exceed sold quantity for ${lineName(overLimit)}`);
+      return;
+    }
+    if (reason === 'other' && !otherReason.trim()) {
+      toast.error('Describe the return reason when Other is selected');
       return;
     }
     setBusy(true);
     try {
       const r = await Returns.submit({
         original_invoice_id: invoice.id,
-        reason: reason || undefined,
+        reason: reason === 'other' ? otherReason.trim() : reasons.find(([id]) => id === reason)?.[1],
         resolution: 'refund',
         refund_method: 'cash',
-        items: rows.map((x) => ({
-          product_id: Number(x.product_id),
-          quantity: Number(x.quantity),
-          rate: String(x.rate),
-          discount: '0',
-          gst_rate: String(x.gst_rate),
-          damage_type: x.damage_type,
+        remarks: attachments.length ? `${attachments.length} attachment(s) captured at counter` : undefined,
+        items: selectedRows.map((x) => ({
+          invoice_item_id: Number(x.id),
+          quantity: String(x.return_quantity),
+          damage_type: reason,
         })),
       });
       toast.ok(`Return ${r.return_number} submitted`);
       setInvoice(null);
       setInvNo('');
       setRows([]);
-      setReason('');
+      setReason('damaged');
+      setOtherReason('');
+      setAttachments([]);
       onCreated(r);
     } catch (e) {
       toast.error(e.message);
@@ -573,89 +615,73 @@ function NewReturn({ onCreated }) {
             <div className="mt-4 space-y-3">
               {rows.map((r, i) => (
                 <div key={i} className="rounded-ctl border border-hair bg-raised p-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-semibold tracking-wide text-mute">
-                      LINE {i + 1}
-                    </span>
-                    {rows.length > 1 && (
-                      <button
-                        onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))}
-                        className="text-mute hover:text-danger"
-                      >
-                        ✕
-                      </button>
-                    )}
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate text-[12.5px] font-semibold text-bone">
+                        {lineName(r)}
+                      </p>
+                      <p className="mt-1 font-mono text-[10px] text-mute">
+                        ID {r.product_id ?? '—'} · SKU {lineSku(r)} · BC {lineBarcode(r)}
+                      </p>
+                      <p className="mt-0.5 text-[10px] text-mute">
+                        {lineCategory(r)} · Sold {fmtQty(lineQty(r))} · GST {lineGst(r)}%
+                      </p>
+                    </div>
+                    <Pill tone="mute">{money(lineRate(r))}</Pill>
                   </div>
-                  <div className="mt-2 grid grid-cols-3 gap-2">
-                    <Input
-                      mono
-                      placeholder="prod id"
-                      value={r.product_id}
-                      onChange={(e) => patch(i, 'product_id', e.target.value)}
-                    />
+                  <div className="mt-3 grid grid-cols-[1fr_auto] gap-2">
                     <Input
                       mono
                       type="number"
-                      min="1"
-                      placeholder="qty"
-                      value={r.quantity}
-                      onChange={(e) => patch(i, 'quantity', e.target.value)}
+                      min="0"
+                      max={lineQty(r)}
+                      step="0.001"
+                      placeholder="Return qty"
+                      value={r.return_quantity}
+                      onChange={(e) => patch(i, 'return_quantity', e.target.value)}
                     />
-                    <Input
-                      mono
-                      placeholder="rate"
-                      value={r.rate}
-                      onChange={(e) => patch(i, 'rate', e.target.value)}
-                    />
+                    <span className="flex items-center rounded-ctl border border-hair bg-ground px-3 font-mono text-[12px] text-mute">
+                      / {fmtQty(lineQty(r))}
+                    </span>
                   </div>
-                  <div className="mt-2 grid grid-cols-2 gap-2">
-                    <select
-                      value={r.gst_rate}
-                      onChange={(e) => patch(i, 'gst_rate', e.target.value)}
-                      className="rounded-ctl border border-hair bg-ground px-2 py-2 font-mono text-[12px] text-bone"
-                    >
-                      {[0, 5, 12, 18, 28].map((g) => (
-                        <option key={g} value={g}>
-                          GST {g}%
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      value={r.damage_type}
-                      onChange={(e) => patch(i, 'damage_type', e.target.value)}
-                      className="rounded-ctl border border-hair bg-ground px-2 py-2 text-[12px] text-bone"
-                    >
-                      {types.map((t) => (
-                        <option key={t} value={t}>
-                          {t}
-                        </option>
-                      ))}
-                    </select>
+                  <div className="mt-2 flex justify-between font-mono text-[10.5px] text-mute">
+                    <span>Discount {money(lineDiscount(r))}</span>
+                    <span>Est. refund {rupees(estimateLineRefund(r))}</span>
                   </div>
                 </div>
               ))}
 
-              <Button
-                variant="secondary"
-                className="w-full py-2"
-                onClick={() =>
-                  setRows((rs) => [
-                    ...rs,
-                    { product_id: '', quantity: 1, rate: '', gst_rate: 5, damage_type: types[0] || 'other' },
-                  ])
-                }
-              >
-                + Add line
-              </Button>
-
-              <Input
-                placeholder="Reason (optional)"
+              <select
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
+                className="w-full rounded-ctl border border-hair bg-raised px-3.5 py-2.5 text-[13px] text-bone focus:border-amber/60 focus:outline-none focus:ring-1 focus:ring-amber/40"
+              >
+                {reasons.map(([id, label]) => (
+                  <option key={id} value={id}>{label}</option>
+                ))}
+              </select>
+
+              {reason === 'other' && (
+                <Input
+                  required
+                  placeholder="Describe the return reason"
+                  value={otherReason}
+                  onChange={(e) => setOtherReason(e.target.value)}
+                />
+              )}
+
+              <Input
+                type="file"
+                accept="image/*"
+                multiple
+                onChange={(e) => setAttachments(Array.from(e.target.files || []))}
               />
+              <p className="text-[10px] text-mute">
+                Image attachments are captured for review; video support can use this workflow later.
+              </p>
 
               <div className="flex items-center justify-between rounded-ctl border border-danger/35 bg-danger/10 px-4 py-3">
-                <span className="text-[11px] text-mute">Est. refund (pre-tax)</span>
+                <span className="text-[11px] text-mute">Est. refund</span>
                 <span className="font-mono text-[16px] font-bold text-danger">
                   {rupees(total)}
                 </span>
@@ -670,6 +696,52 @@ function NewReturn({ onCreated }) {
       </Panel>
     </>
   );
+}
+
+function invoiceLines(invoice) {
+  const rows = invoice?.lines || invoice?.items || invoice?.order_items || invoice?.products;
+  return Array.isArray(rows) ? rows : [];
+}
+
+function lineName(line) {
+  return line.product_name || line.name || `Product #${line.product_id ?? '—'}`;
+}
+
+function lineQty(line) {
+  return line.quantity ?? line.qty ?? 0;
+}
+
+function lineRate(line) {
+  return line.rate ?? line.unit_price ?? line.price ?? 0;
+}
+
+function lineGst(line) {
+  return line.gst_rate ?? line.gst ?? line.tax_rate ?? 0;
+}
+
+function lineSku(line) {
+  return line.sku || '—';
+}
+
+function lineBarcode(line) {
+  return line.barcode || '—';
+}
+
+function lineCategory(line) {
+  return line.category || '—';
+}
+
+function lineDiscount(line) {
+  return line.discount_amount ?? line.discount ?? 0;
+}
+
+function estimateLineRefund(line) {
+  const soldQty = Number(lineQty(line));
+  const returnQty = Number(line.return_quantity || 0);
+  if (!soldQty || !returnQty) return 0;
+  const discountPerUnit = Number(lineDiscount(line) || 0) / soldQty;
+  const taxable = Math.max(0, (Number(lineRate(line) || 0) - discountPerUnit) * returnQty);
+  return taxable + (taxable * Number(lineGst(line) || 0)) / 100;
 }
 
 function LifecycleLegend() {

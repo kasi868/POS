@@ -168,6 +168,51 @@ function Detail({ invoice, onBack }) {
             </div>
           </Panel>
 
+          <Panel className="overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4">
+              <span className="text-[10.5px] font-semibold tracking-[0.12em] text-mute">
+                PRODUCT SNAPSHOTS
+              </span>
+              <span className="font-mono text-[10px] text-mute">{invoiceLines(invoice).length} lines</span>
+            </div>
+            <div className="overflow-x-auto border-t border-hairsoft">
+              <table className="w-full min-w-[760px] text-left">
+                <thead className="text-[9px] font-semibold tracking-wider text-mute">
+                  <tr>
+                    <th className="px-6 py-3">PRODUCT</th>
+                    <th className="py-3">SKU / BARCODE</th>
+                    <th className="py-3">CATEGORY</th>
+                    <th className="py-3 text-right">QTY</th>
+                    <th className="py-3 text-right">UNIT</th>
+                    <th className="py-3 text-right">DISCOUNT</th>
+                    <th className="py-3 text-right">TAX</th>
+                    <th className="px-6 py-3 text-right">TOTAL</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {invoiceLines(invoice).map((line, index) => (
+                    <tr key={line.id || index} className="border-t border-hairsoft text-[12px]">
+                      <td className="px-6 py-3">
+                        <p className="font-semibold text-bone">{lineName(line)}</p>
+                        <p className="font-mono text-[10px] text-mute">ID {line.product_id ?? '—'} · MRP {lineMrp(line) != null ? money(lineMrp(line)) : '—'}</p>
+                      </td>
+                      <td className="py-3 font-mono text-[10.5px] text-dim">{lineSku(line)} / {lineBarcode(line)}</td>
+                      <td className="py-3 text-dim">{lineCategory(line)}</td>
+                      <td className="py-3 text-right font-mono text-dim">{lineQty(line)}</td>
+                      <td className="py-3 text-right font-mono text-dim">{money(lineRate(line))}</td>
+                      <td className="py-3 text-right font-mono text-dim">{money(lineDiscount(line))}</td>
+                      <td className="py-3 text-right font-mono text-dim">{money(lineTax(line))}</td>
+                      <td className="px-6 py-3 text-right font-mono font-semibold text-bone">{money(lineTotal(line))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {!invoiceLines(invoice).length ? (
+                <p className="px-6 py-5 text-[12px] text-mute">Product line details unavailable for this invoice record.</p>
+              ) : null}
+            </div>
+          </Panel>
+
           <Panel className="p-6">
             <span className="text-[10.5px] font-semibold tracking-[0.12em] text-mute">
               TAX BREAKDOWN
@@ -283,6 +328,30 @@ function lineTotal(line) {
   return line.line_total ?? line.total ?? Number(lineRate(line)) * Number(lineQty(line));
 }
 
+function lineSku(line) {
+  return line.sku || '—';
+}
+
+function lineBarcode(line) {
+  return line.barcode || '—';
+}
+
+function lineCategory(line) {
+  return line.category || '—';
+}
+
+function lineMrp(line) {
+  return line.mrp ?? null;
+}
+
+function lineDiscount(line) {
+  return line.discount_amount ?? line.discount ?? 0;
+}
+
+function lineTax(line) {
+  return line.tax_amount ?? line.tax ?? 0;
+}
+
 function Receipt({ invoice, total, store = STORE_CONFIG }) {
   const barcodeRef = useRef(null);
 
@@ -388,11 +457,21 @@ function ReceiptItems({ invoice }) {
       {rows.map((line, index) => (
         <div key={line.id || line.order_item_id || index} className="font-mono text-[9px]">
           <div className="font-semibold text-[#1A1712]">{lineName(line)}</div>
+          <div className="mt-0.5 text-[#7A7267]">
+            ID {line.product_id ?? '—'} · SKU {lineSku(line)} · BC {lineBarcode(line)}
+          </div>
+          <div className="mt-0.5 text-[#7A7267]">
+            Category {lineCategory(line)}{lineMrp(line) != null ? ` · MRP ${money(lineMrp(line))}` : ''}
+          </div>
           <div className="mt-0.5 flex justify-between text-[#7A7267]">
             <span>
               Qty: {lineQty(line)} x {rupees(lineRate(line))}
             </span>
             <span>GST {lineGst(line)}%</span>
+          </div>
+          <div className="mt-0.5 flex justify-between text-[#7A7267]">
+            <span>Discount {money(lineDiscount(line))}</span>
+            <span>Tax {money(lineTax(line))}</span>
           </div>
           <div className="mt-0.5 text-right font-semibold text-[#1A1712]">
             Total {rupees(lineTotal(line))}
@@ -529,8 +608,26 @@ function PrintableReceipt({ invoice, store = STORE_CONFIG }) {
           <div className="item" key={line.id || line.order_item_id || index}>
             <div className="item-name">{lineName(line)}</div>
             <div className="item-line">
+              <span>ID {line.product_id ?? '—'}</span>
+              <span>SKU {lineSku(line)}</span>
+            </div>
+            <div className="item-line">
+              <span>Barcode {lineBarcode(line)}</span>
+              <span>{lineCategory(line)}</span>
+            </div>
+            {lineMrp(line) != null ? (
+              <div className="item-line">
+                <span>MRP {money(lineMrp(line))}</span>
+                <span>Discount {money(lineDiscount(line))}</span>
+              </div>
+            ) : null}
+            <div className="item-line">
               <span>Qty: {lineQty(line)} x {rupees(lineRate(line))}</span>
               <span>GST {lineGst(line)}%</span>
+            </div>
+            <div className="item-line">
+              <span>Tax {money(lineTax(line))}</span>
+              <span>Line {money(lineTotal(line))}</span>
             </div>
             <div className="item-total">Total {rupees(lineTotal(line))}</div>
           </div>

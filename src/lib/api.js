@@ -69,6 +69,7 @@ function emitDataChange(path, method) {
 function readDetail(body, status) {
   if (!body) return `Request failed (${status})`;
   if (typeof body.message === 'string') return body.message;
+  if (body.error && typeof body.error.message === 'string') return body.error.message;
   const d = body.detail;
   if (typeof d === 'string') return d;
   if (Array.isArray(d)) {
@@ -208,7 +209,11 @@ async function request(path, opts = {}) {
       tokens.clear();
       window.dispatchEvent(new CustomEvent('pos:logout'));
     }
-    throw new ApiError(readDetail(payload, res.status), res.status, payload);
+    const code =
+      payload?.error && typeof payload.error === 'object'
+        ? payload.error.code
+        : payload?.error;
+    throw new ApiError(readDetail(payload, res.status), res.status, payload, code);
   }
   if (!['GET', 'HEAD'].includes(String(method).toUpperCase())) {
     emitDataChange(path, method);

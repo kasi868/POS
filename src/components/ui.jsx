@@ -1,3 +1,4 @@
+import { forwardRef, useEffect, useRef } from 'react';
 import { initials as ini } from '../lib/format';
 import { ERROR_MESSAGES } from '../constants/messages';
 
@@ -42,14 +43,14 @@ export function Pill({ tone = 'mute', children, className = '' }) {
   );
 }
 
-export function Button({
+export const Button = forwardRef(function Button({
   variant = 'primary',
   className = '',
   disabled,
   loading,
   children,
   ...rest
-}) {
+}, ref) {
   const base =
     'inline-flex items-center justify-center gap-2 rounded-ctl text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-45 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber/60';
   const styles = {
@@ -60,6 +61,7 @@ export function Button({
   };
   return (
     <button
+      ref={ref}
       className={`${base} ${styles[variant]} ${className}`}
       disabled={disabled || loading}
       {...rest}
@@ -68,7 +70,7 @@ export function Button({
       {children}
     </button>
   );
-}
+});
 
 export function Spinner({ className = 'h-5 w-5' }) {
   return (
@@ -203,6 +205,116 @@ export function Divider({ className = '', children }) {
         {children}
       </span>
       <div className="h-px flex-1 bg-hairsoft" />
+    </div>
+  );
+}
+
+export function ConfirmModal({
+  open,
+  title,
+  message,
+  icon = '!',
+  danger = false,
+  confirmLabel = 'Confirm',
+  cancelLabel = 'Cancel',
+  loading = false,
+  onConfirm,
+  onCancel,
+}) {
+  const dialogRef = useRef(null);
+  const cancelRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const previous = document.activeElement;
+    window.setTimeout(() => cancelRef.current?.focus(), 0);
+
+    function onKeyDown(event) {
+      if (event.key === 'Escape' && !loading) onCancel?.();
+      if (event.key !== 'Tab' || !dialogRef.current) return;
+      const focusables = dialogRef.current.querySelectorAll(
+        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+      );
+      if (!focusables.length) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      previous?.focus?.();
+    };
+  }, [loading, onCancel, open]);
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-ground/75 px-4 backdrop-blur-sm animate-fade-in"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !loading) onCancel?.();
+      }}
+    >
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="confirm-title"
+        aria-describedby="confirm-message"
+        className="w-full max-w-sm rounded-panel border border-hair bg-surface p-5 shadow-2xl"
+      >
+        <div className="flex gap-3">
+          <div
+            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full border text-lg font-bold ${
+              danger
+                ? 'border-danger/50 bg-danger/10 text-danger'
+                : 'border-amber/50 bg-amber/10 text-amber'
+            }`}
+            aria-hidden="true"
+          >
+            {icon}
+          </div>
+          <div className="min-w-0">
+            <p id="confirm-title" className="text-[15px] font-semibold text-bone">
+              {title}
+            </p>
+            <p id="confirm-message" className="mt-2 text-[12px] leading-relaxed text-mute">
+              {message}
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-5 flex justify-end gap-2">
+          <Button
+            ref={cancelRef}
+            type="button"
+            variant="secondary"
+            disabled={loading}
+            onClick={onCancel}
+            className="h-9 px-4 text-[12px]"
+          >
+            {cancelLabel}
+          </Button>
+          <Button
+            type="button"
+            variant={danger ? 'danger' : 'primary'}
+            loading={loading}
+            disabled={loading}
+            onClick={onConfirm}
+            className="h-9 px-4 text-[12px]"
+          >
+            {confirmLabel}
+          </Button>
+        </div>
+      </div>
     </div>
   );
 }

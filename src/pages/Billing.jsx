@@ -21,6 +21,7 @@ import {
   Empty,
   ErrorBox,
   Divider,
+  ConfirmModal,
 } from '../components/ui';
 import { IconCheck, IconPhone, IconPlus, IconSearch, IconUser } from '../components/Icons';
 
@@ -65,6 +66,7 @@ export default function BillingPage() {
   const [starting, setStarting] = useState(true);
   const [scanning, setScanning] = useState(false);
   const [busyLine, setBusyLine] = useState(null);  // order_item_id being mutated
+  const [confirmLine, setConfirmLine] = useState(null);
   const [checkingOut, setCheckingOut] = useState(false);
   const [receipt, setReceipt] = useState(null);    // invoice after checkout
   const [initError, setInitError] = useState(null);
@@ -181,7 +183,10 @@ export default function BillingPage() {
     if (!order || busyLine) return;
     const next = Number(line.quantity) + delta;
 
-    if (next <= 0) return removeLine(line);
+    if (next <= 0) {
+      setConfirmLine(line);
+      return;
+    }
 
     setBusyLine(line.order_item_id);
     try {
@@ -509,7 +514,7 @@ export default function BillingPage() {
                             </span>
                             {!receipt && (
                               <button
-                                onClick={() => removeLine(l)}
+                                onClick={() => setConfirmLine(l)}
                                 disabled={busy}
                                 className="ml-3 text-mute opacity-0 transition group-hover:opacity-100 hover:text-danger"
                                 aria-label="Remove line"
@@ -770,6 +775,22 @@ export default function BillingPage() {
 
         </div>
       </div>
+
+      <ConfirmModal
+        open={Boolean(confirmLine)}
+        danger
+        icon="!"
+        title="Remove Item?"
+        message={`${confirmLine?.product_name || 'This item'} will be removed from the current cart.`}
+        confirmLabel="Remove"
+        loading={Boolean(confirmLine && busyLine === confirmLine.order_item_id)}
+        onCancel={() => (busyLine ? null : setConfirmLine(null))}
+        onConfirm={async () => {
+          if (!confirmLine) return;
+          await removeLine(confirmLine);
+          setConfirmLine(null);
+        }}
+      />
     </Page>
   );
 }

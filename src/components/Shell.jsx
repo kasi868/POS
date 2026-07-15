@@ -3,13 +3,14 @@ import { useEffect, useRef, useState } from 'react';
 import { useAuth, ROLE_LABEL } from '../lib/auth';
 import { DATE_FORMAT, APP_NAME } from '../config/appConfig';
 import { NAV_CONFIG } from '../config/navConfig';
-import { Avatar } from './ui';
+import { Avatar, ConfirmModal } from './ui';
 
 function Sidebar() {
   const { user, logout } = useAuth();
   const nav = useNavigate();
   const profileRef = useRef(null);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [confirmLogout, setConfirmLogout] = useState(false);
   const items = NAV_CONFIG.filter((n) => n.roles.includes(user?.role));
 
   useEffect(() => {
@@ -112,7 +113,10 @@ function Sidebar() {
           <div className="mt-4 border-t border-hair pt-3">
             <button
               role="menuitem"
-              onClick={signOut}
+              onClick={() => {
+                setProfileOpen(false);
+                setConfirmLogout(true);
+              }}
               className="flex h-[42px] w-full items-center justify-center rounded-xl bg-red-600 px-3 text-[13px] font-semibold text-white transition hover:bg-red-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
             >
               Sign Out
@@ -120,6 +124,17 @@ function Sidebar() {
           </div>
         </div>
       </div>
+
+      <ConfirmModal
+        open={confirmLogout}
+        danger
+        icon="!"
+        title="Sign Out?"
+        message="Your current session will end on this device."
+        confirmLabel="Sign Out"
+        onCancel={() => setConfirmLogout(false)}
+        onConfirm={signOut}
+      />
     </aside>
   );
 }

@@ -11,36 +11,34 @@ const moneyFormatter = new Intl.NumberFormat(CURRENCY.locale, {
   maximumFractionDigits: 2,
 });
 
-const currencyFormatter = new Intl.NumberFormat(CURRENCY.locale, {
-  style: 'currency',
-  currency: CURRENCY.code,
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
+function withCurrencySymbol(value) {
+  const symbol = CURRENCY.symbol || '₹';
+  return `${symbol} ${value}`;
+}
 
-/** "1876.44" -> "1,876.44"  (no symbol) */
+/** "1876.44" -> "₹ 1,876.44" */
 export function money(v) {
-  if (v === null || v === undefined || v === '') return '0.00';
+  if (v === null || v === undefined || v === '') return withCurrencySymbol('0.00');
   const n = typeof v === 'string' ? Number(v) : v;
   if (!Number.isFinite(n)) return String(v);
-  return moneyFormatter.format(n);
+  return withCurrencySymbol(moneyFormatter.format(n));
 }
 
 export function formatCurrency(v) {
-  if (v === null || v === undefined || v === '') return currencyFormatter.format(0);
+  if (v === null || v === undefined || v === '') return withCurrencySymbol(moneyFormatter.format(0));
   const n = typeof v === 'string' ? Number(v) : v;
   if (!Number.isFinite(n)) return String(v);
-  return currencyFormatter.format(n);
+  return withCurrencySymbol(moneyFormatter.format(n));
 }
 
 export const rupees = formatCurrency;
 
 export function compactCurrency(v) {
   const n = Number(v) || 0;
-  const symbol = CURRENCY.symbol;
-  if (n >= 1e7) return `${symbol}${(n / 1e7).toFixed(2)}Cr`;
-  if (n >= 1e5) return `${symbol}${(n / 1e5).toFixed(2)}L`;
-  if (n >= 1e3) return `${symbol}${(n / 1e3).toFixed(1)}k`;
+  const symbol = CURRENCY.symbol || '₹';
+  if (n >= 1e7) return `${symbol} ${(n / 1e7).toFixed(2)}Cr`;
+  if (n >= 1e5) return `${symbol} ${(n / 1e5).toFixed(2)}L`;
+  if (n >= 1e3) return `${symbol} ${(n / 1e3).toFixed(1)}k`;
   return formatCurrency(n);
 }
 

@@ -151,8 +151,6 @@ export default function App() {
                 </Protected>
               }
             />
-
-            {/* Staff route removed: backend staff endpoints unavailable */}
             <Route
               path="/invoices"
               element={

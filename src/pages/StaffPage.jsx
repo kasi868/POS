@@ -4,10 +4,10 @@ import { useAuth, ROLES, ROLE_LABEL } from '../lib/auth';
 import { useAsync } from '../lib/useAsync';
 import { useToast } from '../components/Toast';
 import { Page } from '../components/Shell';
+import { IconEye, IconEyeOff } from '../components/Icons';
 import {
   Panel,
   Button,
-  Spinner,
   Input,
   Field,
   Pill,
@@ -16,6 +16,7 @@ import {
   ErrorBox,
   Empty,
   EndpointBar,
+  ConfirmModal,
 } from '../components/ui';
 
 /** Mirrors CREATE_MATRIX in app/services/staff.py */
@@ -31,6 +32,45 @@ const ROLE_TONE = {
   [ROLES.SP]: 'ok',
 };
 
+function passwordStrength(value) {
+  const checks = [
+    value.length >= 8,
+    /[A-Z]/.test(value),
+    /[a-z]/.test(value),
+    /\d/.test(value),
+    /[^A-Za-z0-9]/.test(value),
+    value.length >= 12,
+  ].filter(Boolean).length;
+  if (!value) return { label: 'Weak', tone: 'danger', score: 0 };
+  if (checks <= 2) return { label: 'Weak', tone: 'danger', score: 25 };
+  if (checks <= 4) return { label: 'Medium', tone: 'amber', score: 55 };
+  if (checks === 5) return { label: 'Strong', tone: 'ok', score: 78 };
+  return { label: 'Very Strong', tone: 'ok', score: 100 };
+}
+
+function validateStaffForm({ code, name, phone, pw, email }) {
+  const errors = {};
+  const normalizedCode = code.trim().toUpperCase();
+  const normalizedName = name.trim().replace(/\s+/g, ' ');
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!/^[A-Z0-9_-]{2,40}$/.test(normalizedCode)) {
+    errors.code = 'Use 2-40 letters, numbers, underscore, or hyphen.';
+  }
+  if (normalizedName.length < 2 || normalizedName.length > 80) {
+    errors.name = 'Name must be 2-80 characters and cannot be only spaces.';
+  }
+  if (!/^[6-9]\d{9}$/.test(phone) || /^(\d)\1{9}$/.test(phone) || phone === '1234567890') {
+    errors.phone = 'Enter 10 digits starting with 6, 7, 8, or 9.';
+  }
+  if (pw.length < 8 || pw.length > 64 || !/[A-Z]/.test(pw) || !/[a-z]/.test(pw) || !/\d/.test(pw) || !/[^A-Za-z0-9]/.test(pw)) {
+    errors.pw = 'Use 8-64 chars with uppercase, lowercase, number, and special character.';
+  }
+  if (normalizedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    errors.email = 'Enter a valid email address.';
+  }
+  return { errors, values: { normalizedCode, normalizedName, normalizedEmail } };
+}
+
 export default function StaffPage() {
   const { user } = useAuth();
   const list = useAsync(() => Staff.list({ limit: 100 }), []);
@@ -41,13 +81,13 @@ export default function StaffPage() {
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_460px]">
         <div className="min-w-0 space-y-3">
           <Hierarchy list={list} />
-          <EndpointBar
+          {/* <EndpointBar
             tags={[
               { method: 'GET', path: '/staff' },
               { method: 'PATCH', path: '/staff/{id}/status' },
               { method: 'DELETE', path: '/staff/{id}' },
             ]}
-          />
+          /> */}
         </div>
 
         <div className="space-y-5">
@@ -144,9 +184,28 @@ function Hierarchy({ list }) {
         </div>
       </Panel>
 
-      <ConfirmDialog
-        state={confirm}
-        busy={!!busy}
+      <ConfirmModal
+        open={Boolean(confirm)}
+        danger={confirm?.type === 'delete'}
+        icon={confirm?.type === 'delete' ? '!' : 'i'}
+        title={
+          confirm?.type === 'delete'
+            ? 'Delete Employee?'
+            : `${confirm?.staff?.is_active ? 'Disable' : 'Enable'} Employee?`
+        }
+        message={
+          confirm?.type === 'delete'
+            ? `${confirm?.staff?.full_name} will be permanently removed. This action cannot be undone.`
+            : `${confirm?.staff?.full_name} will be ${confirm?.staff?.is_active ? 'disabled' : 'enabled'}.`
+        }
+        confirmLabel={
+          confirm?.type === 'delete'
+            ? 'Delete'
+            : confirm?.staff?.is_active
+            ? 'Disable'
+            : 'Enable'
+        }
+        loading={!!busy}
         onCancel={() => (busy ? null : setConfirm(null))}
         onConfirm={confirmAction}
       />
@@ -276,45 +335,6 @@ function ActionButtons({ staff, busy, canDelete, onRequestStatus, onRequestDelet
   );
 }
 
-function ConfirmDialog({ state, busy, onCancel, onConfirm }) {
-  if (!state) return null;
-  const isDelete = state.type === 'delete';
-  const title = isDelete ? 'Delete Employee?' : `${state.staff.is_active ? 'Disable' : 'Enable'} Employee?`;
-  const body = isDelete
-    ? 'This action cannot be undone.'
-    : `${state.staff.full_name} will be ${state.staff.is_active ? 'disabled' : 'enabled'}.`;
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ground/70 px-4 backdrop-blur-sm">
-      <div className="w-full max-w-sm rounded-panel border border-hair bg-surface p-5 shadow-2xl">
-        <p className="text-[15px] font-semibold text-bone">{title}</p>
-        <p className="mt-2 text-[12px] text-mute">{body}</p>
-        <div className="mt-5 flex justify-end gap-2">
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={busy}
-            onClick={onCancel}
-            className="h-9 px-4 text-[12px]"
-          >
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            variant={isDelete ? 'danger' : 'primary'}
-            disabled={busy}
-            onClick={onConfirm}
-            className="h-9 px-4 text-[12px]"
-          >
-            {busy ? <Spinner className="h-4 w-4" /> : null}
-            {isDelete ? 'Delete' : state.staff.is_active ? 'Disable' : 'Enable'}
-          </Button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 /* ---------------------------------------------------------------- matrix */
 function MatrixCard() {
   const { user } = useAuth();
@@ -367,6 +387,14 @@ function MatrixCard() {
 }
 
 /* ---------------------------------------------------------------- create */
+function Helper({ error, children }) {
+  return (
+    <span className={`mt-1 block text-[10px] ${error ? 'text-danger' : 'text-mute'}`}>
+      {error || children}
+    </span>
+  );
+}
+
 function CreateStaff({ onCreated }) {
   const { user } = useAuth();
   const toast = useToast();
@@ -377,26 +405,46 @@ function CreateStaff({ onCreated }) {
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
   const [pw, setPw] = useState('');
+  const [showPw, setShowPw] = useState(false);
+  const [touched, setTouched] = useState({});
   const [busy, setBusy] = useState(false);
+  const validation = useMemo(
+    () => validateStaffForm({ code, name, phone, pw, email }),
+    [code, name, phone, pw, email],
+  );
+  const strength = useMemo(() => passwordStrength(pw), [pw]);
+  const visibleErrors = Object.fromEntries(
+    Object.entries(validation.errors).filter(([key]) => touched[key]),
+  );
 
   async function submit(e) {
     e.preventDefault();
     if (!allowed.includes(role)) return;
+    const { errors, values } = validation;
+    if (Object.keys(errors).length) {
+      setTouched({ code: true, name: true, phone: true, email: true, pw: true });
+      toast.error('Please fix the highlighted fields');
+      return;
+    }
     setBusy(true);
     try {
       await Staff.create({
         role,
-        employee_code: code.trim(),
-        full_name: name.trim(),
-        phone: phone.trim() || undefined,
+        employee_code: values.normalizedCode,
+        full_name: values.normalizedName,
+        phone,
+        email: values.normalizedEmail || undefined,
         password: pw,
       });
       toast.ok(`${name} created`);
       setCode('');
       setName('');
       setPhone('');
+      setEmail('');
       setPw('');
+      setTouched({});
       await onCreated();
     } catch (e2) {
       toast.error(e2.message);
@@ -464,23 +512,102 @@ function CreateStaff({ onCreated }) {
           </div>
 
           <Field label="EMPLOYEE CODE">
-            <Input mono required placeholder="SM003" value={code} onChange={(e) => setCode(e.target.value)} />
+            <Input
+              mono
+              required
+              placeholder="SM003"
+              value={code}
+              onChange={(e) => setCode(e.target.value.toUpperCase())}
+              onBlur={() => setTouched((v) => ({ ...v, code: true }))}
+              aria-invalid={Boolean(visibleErrors.code)}
+            />
+            <Helper error={visibleErrors.code}>Letters, numbers, underscore, or hyphen only.</Helper>
           </Field>
           <Field label="FULL NAME">
-            <Input required placeholder="Nikhil Verma" value={name} onChange={(e) => setName(e.target.value)} />
-          </Field>
-          <Field label="PHONE">
-            <Input mono placeholder="+91 90000 41122" value={phone} onChange={(e) => setPhone(e.target.value)} />
-          </Field>
-          <Field label="PASSWORD" hint="minimum 6 characters">
             <Input
-              type="password"
               required
-              minLength={6}
-              placeholder="••••••"
-              value={pw}
-              onChange={(e) => setPw(e.target.value)}
+              placeholder="Nikhil Verma"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              onBlur={() => {
+                setName((v) => v.trim().replace(/\s+/g, ' '));
+                setTouched((v) => ({ ...v, name: true }));
+              }}
+              aria-invalid={Boolean(visibleErrors.name)}
             />
+            <Helper error={visibleErrors.name}>Required, 2-80 characters.</Helper>
+          </Field>
+          <Field label="PHONE NUMBER">
+            <div className="flex rounded-ctl border border-hair bg-raised focus-within:border-amber/60 focus-within:ring-1 focus-within:ring-amber/40">
+              <span className="flex items-center border-r border-hair px-3 font-mono text-[13px] text-mute">
+                +91
+              </span>
+              <Input
+                mono
+                required
+                inputMode="numeric"
+                maxLength={10}
+                placeholder="9000041122"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                onBlur={() => setTouched((v) => ({ ...v, phone: true }))}
+                className="border-0 bg-transparent focus:border-0 focus:ring-0"
+                aria-invalid={Boolean(visibleErrors.phone)}
+              />
+            </div>
+            <Helper error={visibleErrors.phone}>Enter only 10 digits after +91.</Helper>
+          </Field>
+          <Field label="EMAIL" hint="optional">
+            <Input
+              type="email"
+              placeholder="name@company.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              onBlur={() => {
+                setEmail((v) => v.trim().toLowerCase());
+                setTouched((v) => ({ ...v, email: true }));
+              }}
+              aria-invalid={Boolean(visibleErrors.email)}
+            />
+            <Helper error={visibleErrors.email}>Duplicates are checked case-insensitively.</Helper>
+          </Field>
+          <Field label="PASSWORD">
+            <div className="relative">
+              <Input
+                type={showPw ? 'text' : 'password'}
+                required
+                minLength={8}
+                maxLength={64}
+                placeholder="Admin@123"
+                value={pw}
+                onChange={(e) => setPw(e.target.value)}
+                onBlur={() => setTouched((v) => ({ ...v, pw: true }))}
+                className="pr-11"
+                aria-invalid={Boolean(visibleErrors.pw)}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPw((v) => !v)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-mute transition hover:text-bone"
+                aria-label={showPw ? 'Hide password' : 'Show password'}
+              >
+                {showPw ? <IconEyeOff className="h-4 w-4" /> : <IconEye className="h-4 w-4" />}
+              </button>
+            </div>
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-raised">
+              <div
+                className={`h-full rounded-full ${
+                  strength.tone === 'danger' ? 'bg-danger' : strength.tone === 'amber' ? 'bg-amber' : 'bg-ok'
+                }`}
+                style={{ width: `${strength.score}%` }}
+              />
+            </div>
+            <div className="mt-1 flex justify-between text-[10px]">
+              <span className={visibleErrors.pw ? 'text-danger' : 'text-mute'}>
+                {visibleErrors.pw || 'Uppercase, lowercase, number, and special character.'}
+              </span>
+              <span className="font-mono text-mute">{strength.label}</span>
+            </div>
           </Field>
 
           <Button type="submit" loading={busy} className="w-full py-3">
@@ -488,7 +615,7 @@ function CreateStaff({ onCreated }) {
           </Button>
         </form>
       </Panel>
-      <EndpointBar tags={[{ method: 'POST', path: '/staff' }]} />
+      {/* <EndpointBar tags={[{ method: 'POST', path: '/staff' }]} /> */}
     </>
   );
 }

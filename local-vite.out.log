@@ -1,0 +1,25 @@
+
+> pos-ui@1.0.0 dev
+> vite --host 0.0.0.0 --port 5173 --strictPort
+
+
+  [32m[1mVITE[22m v5.4.21[39m  [2mready in [0m[1m2065[22m[2m[0m ms[22m
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5173[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.29.189:[1m5173[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://172.22.32.1:[1m5173[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh + enter[22m[2m to show help[22m
+[2m4:33:46 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Dashboard.jsx, /src/index.css[22m
+[2m4:33:46 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Dashboard.jsx, /src/index.css[22m
+[2m4:38:31 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Dashboard.jsx, /src/index.css[22m
+[2m4:38:32 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Dashboard.jsx, /src/index.css[22m
+[2m4:41:22 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Dashboard.jsx, /src/index.css[22m
+[2m4:41:23 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Dashboard.jsx, /src/index.css[22m
+[2m4:41:26 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Dashboard.jsx, /src/index.css[22m
+[2m4:41:55 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Dashboard.jsx, /src/index.css[22m
+[2m4:49:53 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/index.css, /src/lib/auth.jsx, /src/pages/ProductsPage.jsx, /src/pages/Dashboard.jsx, /src/pages/Returns.jsx, /src/pages/StaffPage.jsx, /src/pages/InvoicesPage.jsx, /src/pages/Billing.jsx, /src/components/Shell.jsx, /src/pages/Login.jsx, /src/components/ui.jsx, /src/components/StaffSummary.jsx[22m
+[2m4:49:53 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/index.css, /src/pages/ProductsPage.jsx, /src/components/ui.jsx, /src/pages/Dashboard.jsx, /src/pages/Returns.jsx, /src/pages/InvoicesPage.jsx, /src/pages/Billing.jsx, /src/components/StaffSummary.jsx[22m
+[2m4:49:53 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Dashboard.jsx, /src/index.css[22m
+[2m4:50:10 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/index.css, /src/lib/auth.jsx, /src/pages/ProductsPage.jsx, /src/pages/Dashboard.jsx, /src/pages/Returns.jsx, /src/pages/StaffPage.jsx, /src/pages/InvoicesPage.jsx, /src/pages/Billing.jsx, /src/components/Shell.jsx, /src/pages/Login.jsx, /src/components/ui.jsx, /src/components/StaffSummary.jsx[22m
+[2m4:50:14 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/index.css, /src/pages/ProductsPage.jsx, /src/components/ui.jsx, /src/pages/Dashboard.jsx, /src/pages/Returns.jsx, /src/pages/InvoicesPage.jsx, /src/pages/Billing.jsx, /src/components/StaffSummary.jsx[22m
+[2m4:50:18 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Dashboard.jsx, /src/index.css[22m

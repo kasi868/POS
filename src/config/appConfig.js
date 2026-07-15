@@ -3,7 +3,7 @@ export const APP_NAME = import.meta.env.VITE_APP_NAME || 'Point of Sale';
 export const CURRENCY = {
   code: import.meta.env.VITE_CURRENCY_CODE || 'INR',
   locale: import.meta.env.VITE_LOCALE || 'en-IN',
-  symbol: import.meta.env.VITE_CURRENCY_SYMBOL || 'INR',
+  symbol: import.meta.env.VITE_CURRENCY_SYMBOL || '₹',
 };
 
 export const DATE_FORMAT = {

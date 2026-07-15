@@ -53,9 +53,23 @@ function Stat({ label, value, sub, accent = 'amber' }) {
     <Panel className="relative overflow-hidden p-5">
       <span className={`absolute inset-y-0 left-0 w-[3px] opacity-70 ${bar}`} />
       <p className="text-[10px] font-semibold tracking-[0.11em] text-mute">{label}</p>
-      <p className="mt-2 font-mono text-[28px] font-bold leading-none text-bone">{value}</p>
+      {typeof value === 'string' || typeof value === 'number' ? (
+        <div className="mt-2 font-mono text-[28px] font-bold leading-none text-bone">{value}</div>
+      ) : (
+        <div className="mt-2">{value}</div>
+      )}
       {sub && <p className={`mt-2 text-[10.5px] ${text}`}>{sub}</p>}
     </Panel>
+  );
+}
+
+function CurrencyStatValue({ value }) {
+  const text = String(value).replace(/^₹\s*/, '');
+  return (
+    <div className="flex items-baseline gap-1 font-mono leading-none text-bone">
+      <span className="text-[25px] font-bold">₹</span>
+      <span className="text-[28px] font-bold">{text}</span>
+    </div>
   );
 }
 
@@ -80,7 +94,7 @@ function BranchManager() {
           <div className="grid grid-cols-2 gap-5 lg:grid-cols-4">
             <Stat
               label="TODAY'S REVENUE"
-              value={compactRupees(d.today_revenue)}
+              value={<CurrencyStatValue value={compactRupees(d.today_revenue)} />}
               sub={`${d.today_sales} bills issued`}
               accent="amber"
             />
@@ -395,13 +409,13 @@ function SalesManager() {
           <div className="grid grid-cols-2 gap-5 lg:grid-cols-4">
             <Stat
               label="TODAY'S REVENUE"
-              value={compactRupees(d.today_revenue)}
+              value={<CurrencyStatValue value={compactRupees(d.today_revenue)} />}
               sub={`${d.today_invoices} invoices`}
               accent="amber"
             />
             <Stat
               label="THIS MONTH"
-              value={compactRupees(d.monthly_revenue)}
+              value={<CurrencyStatValue value={compactRupees(d.monthly_revenue)} />}
               sub={`${d.monthly_invoices} invoices`}
               accent="ok"
             />
@@ -438,8 +452,8 @@ function SalesPerson() {
         <>
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
             <Stat label="TODAY'S BILLS" value={d.today_bills} accent="ok" />
-            <Stat label="TODAY'S REVENUE" value={compactRupees(d.today_revenue)} accent="amber" />
-            <Stat label="THIS MONTH" value={compactRupees(d.monthly_revenue)} sub={`${d.monthly_bills} bills`} accent="info" />
+            <Stat label="TODAY'S REVENUE" value={compactRupees (d.today_revenue)} accent="amber" />
+            <Stat label="THIS MONTH" value={<CurrencyStatValue value={compactRupees(d.monthly_revenue)} />} sub={`${d.monthly_bills} bills`} accent="info" />
           </div>
           <Panel className="mt-6 p-5">
             <PerformanceHeader title="My Performance" subtitle="Revenue Performance" />

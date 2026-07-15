@@ -154,8 +154,8 @@ export default function Login() {
                   <div className="flex items-start gap-3">
                     <div className="text-lg">⚠</div>
                     <div>
-                      <div className="text-sm font-semibold text-danger">Login failed</div>
-                      <div className="mt-1 text-xs text-danger/80">{err.message || 'Invalid employee code or password'}</div>
+                      <div className="text-sm font-semibold text-danger">Unable to sign in</div>
+                      <div className="mt-1 text-xs text-danger/80">{err.message || 'Please check your sign-in details'}</div>
                     </div>
                   </div>
                 </div>

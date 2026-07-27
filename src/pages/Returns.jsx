@@ -1,9 +1,11 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import QRCode from 'qrcode';
 import { Returns, Invoices, ApiError } from '../lib/api';
+import { mediaUrl, qrApiBaseWithVersion } from '../config/appConfig';
 import { useAuth, ROLES, ROLE_LABEL } from '../lib/auth';
-import { money, rupees, dateStr, qty as fmtQty, invoiceTotal } from '../lib/format';
+import { money, rupees, dateStr, wholeQty, invoiceTotal } from '../lib/format';
 import { useToast } from '../components/Toast';
-import { useAsync } from '../lib/useAsync';
+import { useAsync, useInvalidateOn } from '../lib/useAsync';
 import { Page } from '../components/Shell';
 import { storeBranchLabel } from '../config/storeConfig';
 import {
@@ -30,6 +32,7 @@ export default function ReturnsPage() {
   const [selected, setSelected] = useState(null);
 
   const list = useAsync(() => Returns.list({ limit: 50 }), []);
+  useInvalidateOn(['returns', 'invoices', 'inventory', 'payments'], list.reload);
 
   const refreshAll = useCallback(async () => {
     const rows = await list.reload();
@@ -37,6 +40,13 @@ export default function ReturnsPage() {
       const fresh = rows?.find?.((r) => r.id === selected.id);
       if (fresh) setSelected(fresh);
     }
+  }, [list, selected]);
+
+  const applyReturnChange = useCallback(async (updated) => {
+    if (updated) setSelected(updated);
+    const rows = await list.reload();
+    const fresh = rows?.find?.((r) => r.id === (updated?.id ?? selected?.id));
+    if (fresh) setSelected(fresh);
   }, [list, selected]);
 
   return (
@@ -47,7 +57,7 @@ export default function ReturnsPage() {
             <ReturnDetail
               ret={selected}
               onBack={() => setSelected(null)}
-              onChanged={refreshAll}
+              onChanged={applyReturnChange}
             />
           ) : (
             <ReturnList list={list} onSelect={setSelected} />
@@ -169,6 +179,10 @@ function ReturnDetail({ ret, onBack, onChanged }) {
   const [busy, setBusy] = useState(false);
   const [interState, setInterState] = useState(false);
   const [approvedNotice, setApprovedNotice] = useState(false);
+  const [evidenceLink, setEvidenceLink] = useState(null);
+  const [evidenceQr, setEvidenceQr] = useState('');
+  const [evidenceBusy, setEvidenceBusy] = useState(false);
+  const [evidenceRows, setEvidenceRows] = useState(ret.evidence ?? []);
 
   const orig = useAsync(() => Invoices.get(ret.original_invoice_id), [ret.original_invoice_id]);
   const rev = useAsync(
@@ -179,17 +193,48 @@ function ReturnDetail({ ret, onBack, onChanged }) {
   const canAdvance = user.role === ROLES.BM || user.role === ROLES.SM;
   const canProcess = user.role === ROLES.BM;
   const next = NEXT[ret.status];
+  const evidence = evidenceRows ?? [];
+  const evidenceRequired = Boolean(ret.evidence_required);
+
+  useEffect(() => {
+    setEvidenceRows(ret.evidence ?? []);
+  }, [ret.id, ret.evidence]);
+
+  async function refreshEvidence({ silent = false } = {}) {
+    setEvidenceBusy(true);
+    try {
+      const rows = await Returns.evidence(ret.id);
+      setEvidenceRows(rows ?? []);
+      if (!silent) toast.ok('Evidence refreshed');
+      return rows ?? [];
+    } catch (e) {
+      if (!silent) toast.error(e.message);
+      return evidence;
+    } finally {
+      setEvidenceBusy(false);
+    }
+  }
+
+  async function ensureEvidenceReady() {
+    if (!evidenceRequired) return true;
+    if (evidence.length > 0) return true;
+    const rows = await refreshEvidence({ silent: true });
+    if (rows.length > 0) return true;
+    toast.error('Photo evidence is required before approval or processing');
+    return false;
+  }
 
   async function advance(status) {
     setBusy(true);
     try {
-      await Returns.setStatus(ret.id, status);
+      if (status === 'approved' && !(await ensureEvidenceReady())) return;
+      const updated = await Returns.setStatus(ret.id, status);
       if (status === 'approved' && user.role === ROLES.BM) {
         setApprovedNotice(true);
       } else {
         toast.ok(`Moved to ${status}`);
       }
-      await onChanged();
+      await onChanged(updated);
     } catch (e) {
       toast.error(e.message);
     } finally {
@@ -200,15 +245,58 @@ function ReturnDetail({ ret, onBack, onChanged }) {
   async function process() {
     setBusy(true);
     try {
+      if (!(await ensureEvidenceReady())) return;
       const r = await Returns.process(ret.id, interState);
       toast.ok(`Reversal generated · refund ${rupees(r.refund_amount)}`);
-      await onChanged();
+      await onChanged(r);
     } catch (e) {
       toast.error(e.message);
     } finally {
       setBusy(false);
     }
   }
+
+  async function createEvidenceLink() {
+    setEvidenceBusy(true);
+    try {
+      const link = await Returns.evidenceLink(ret.id, qrApiBaseWithVersion());
+      setEvidenceLink(link);
+      toast.ok('Evidence QR ready');
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setEvidenceBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    async function renderQr() {
+      if (!evidenceLink?.upload_url) {
+        setEvidenceQr('');
+        return;
+      }
+      const dataUrl = await QRCode.toDataURL(evidenceLink.upload_url, {
+        margin: 1,
+        width: 220,
+      });
+      if (!cancelled) setEvidenceQr(dataUrl);
+    }
+    renderQr().catch(() => {
+      if (!cancelled) setEvidenceQr('');
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [evidenceLink]);
+
+  useEffect(() => {
+    if (!evidenceLink || ret.status === 'completed' || ret.status === 'rejected') return undefined;
+    const timer = window.setInterval(() => {
+      refreshEvidence({ silent: true });
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [evidenceLink, ret.id, ret.status]);
 
   const stageIdx = STAGES.indexOf(ret.status);
 
@@ -325,7 +413,7 @@ function ReturnDetail({ ret, onBack, onChanged }) {
               <tr key={it.id} className={`border-t border-hairsoft ${i % 2 ? 'bg-raised/40' : ''}`}>
                 <td className="px-5 py-3 font-mono text-[12.5px] text-bone">#{it.product_id}</td>
                 <td className="py-3 text-center font-mono text-[13px] text-dim">
-                  {fmtQty(it.quantity)}
+                  {wholeQty(it.quantity)}
                 </td>
                 <td className="py-3 text-right font-mono text-[13px] text-dim">
                   {money(it.rate)}
@@ -340,6 +428,88 @@ function ReturnDetail({ ret, onBack, onChanged }) {
             ))}
           </tbody>
         </table>
+      </Panel>
+
+      <Panel className="p-5">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="text-[10.5px] font-semibold tracking-[0.12em] text-mute">
+              PHOTO EVIDENCE
+            </p>
+            <p className="mt-2 text-[12px] leading-relaxed text-mute">
+              Generate a QR code, scan it on a phone, then capture damaged or expired
+              item photos directly into this return.
+            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <span className="font-mono text-[10.5px] text-mute">
+                Uploaded images: {evidence.length}
+              </span>
+              {evidenceRequired ? <Pill tone={evidence.length ? 'ok' : 'amber'}>Required</Pill> : null}
+            </div>
+          </div>
+          <div className="flex shrink-0 gap-2">
+            <Button
+              variant="ghost"
+              loading={evidenceBusy}
+              onClick={() => refreshEvidence()}
+              className="px-3 py-2 text-[12px]"
+            >
+              Refresh
+            </Button>
+            {ret.status === 'completed' || ret.status === 'rejected' ? null : (
+              <Button
+                variant="secondary"
+                loading={evidenceBusy}
+                onClick={createEvidenceLink}
+                className="px-4 py-2"
+              >
+                QR
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {evidenceRequired && !evidence.length ? (
+          <div className="mt-4 rounded-ctl border border-amber/40 bg-amber/10 px-4 py-3 text-[12px] text-amber">
+            Photo evidence must be uploaded and reviewed before this return can be approved.
+          </div>
+        ) : null}
+
+        {evidenceLink ? (
+          <div className="mt-4 grid gap-4 rounded-ctl border border-hair bg-raised p-4 sm:grid-cols-[auto_1fr]">
+            <div className="flex h-[220px] w-[220px] items-center justify-center rounded-ctl bg-white p-2">
+              {evidenceQr ? (
+                <img src={evidenceQr} alt="Return evidence upload QR" className="h-full w-full" />
+              ) : (
+                <span className="text-[12px] text-ground">Generating...</span>
+              )}
+            </div>
+            <div className="min-w-0">
+              <p className="text-[12px] font-semibold text-bone">Scan with phone camera</p>
+              <p className="mt-2 break-all font-mono text-[10.5px] text-mute">
+                {evidenceLink.upload_url}
+              </p>
+              <p className="mt-3 text-[11px] text-mute">
+                Link expires {dateStr(evidenceLink.expires_at)}. Generate a new QR if it expires.
+              </p>
+              <Button
+                variant="ghost"
+                onClick={() => navigator.clipboard?.writeText(evidenceLink.upload_url)}
+                className="mt-3 px-3 py-2 text-[12px]"
+              >
+                Copy Link
+              </Button>
+            </div>
+          </div>
+        ) : null}
+
+        {evidence.length ? (
+          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {evidence.map((item) => (
+              <EvidenceThumb key={item.id} item={item} />
+            ))}
+          </div>
+        ) : null}
       </Panel>
 
       {/* actions */}
@@ -427,6 +597,36 @@ function ReturnDetail({ ret, onBack, onChanged }) {
   );
 }
 
+function EvidenceThumb({ item }) {
+  const [broken, setBroken] = useState(false);
+  const url = mediaUrl(item.file_url);
+
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noreferrer"
+      className="overflow-hidden rounded-ctl border border-hair bg-raised"
+    >
+      {broken ? (
+        <div className="flex h-24 w-full items-center justify-center bg-ground px-3 text-center text-[11px] text-mute">
+          Image unavailable
+        </div>
+      ) : (
+        <img
+          src={url}
+          alt={item.original_name}
+          className="h-24 w-full bg-ground object-cover"
+          onError={() => setBroken(true)}
+        />
+      )}
+      <div className="truncate px-2 py-1.5 text-[10px] text-mute">
+        {item.original_name}
+      </div>
+    </a>
+  );
+}
+
 function InvoiceCard({ invoice, kind, linked }) {
   const reversal = kind === 'reversal';
   return (
@@ -487,7 +687,6 @@ function NewReturn({ onCreated }) {
   const [reason, setReason] = useState('damaged');
   const [otherReason, setOtherReason] = useState('');
   const [rows, setRows] = useState([]);
-  const [attachments, setAttachments] = useState([]);
 
   const reasons = [
     ['damaged', 'Damaged'],
@@ -536,12 +735,17 @@ function NewReturn({ onCreated }) {
 
   async function submit() {
     if (!invoice || !rows.length) return;
-    const selectedRows = rows.filter((r) => Number(r.return_quantity) > 0);
+    const originalInvoiceId = Number(invoice.id);
+    if (!Number.isInteger(originalInvoiceId) || originalInvoiceId <= 0) {
+      toast.error('Invoice lookup did not return a valid invoice id');
+      return;
+    }
+    const selectedRows = rows.filter((r) => wholeQtyNumber(r.return_quantity) > 0);
     if (!selectedRows.length) {
       toast.error('Enter a return quantity for at least one invoice line');
       return;
     }
-    const overLimit = selectedRows.find((r) => Number(r.return_quantity) > Number(lineQty(r)));
+    const overLimit = selectedRows.find((r) => wholeQtyNumber(r.return_quantity) > wholeQtyNumber(lineQty(r)));
     if (overLimit) {
       toast.error(`Return quantity cannot exceed sold quantity for ${lineName(overLimit)}`);
       return;
@@ -552,17 +756,30 @@ function NewReturn({ onCreated }) {
     }
     setBusy(true);
     try {
+      const items = selectedRows.map((x) => {
+        const invoiceItemId = Number(x.id);
+        const productId = Number(x.product_id);
+        const item = {
+          quantity: wholeQtyNumber(x.return_quantity),
+          damage_type: reason,
+        };
+        if (Number.isInteger(invoiceItemId) && invoiceItemId > 0) {
+          item.invoice_item_id = invoiceItemId;
+        } else if (Number.isInteger(productId) && productId > 0) {
+          item.product_id = productId;
+        }
+        return item;
+      });
+      if (items.some((item) => !item.invoice_item_id && !item.product_id)) {
+        toast.error('Selected return line is missing a product reference');
+        return;
+      }
       const r = await Returns.submit({
-        original_invoice_id: invoice.id,
+        original_invoice_id: originalInvoiceId,
         reason: reason === 'other' ? otherReason.trim() : reasons.find(([id]) => id === reason)?.[1],
         resolution: 'refund',
         refund_method: 'cash',
-        remarks: attachments.length ? `${attachments.length} attachment(s) captured at counter` : undefined,
-        items: selectedRows.map((x) => ({
-          invoice_item_id: Number(x.id),
-          quantity: String(x.return_quantity),
-          damage_type: reason,
-        })),
+        items,
       });
       toast.ok(`Return ${r.return_number} submitted`);
       setInvoice(null);
@@ -570,7 +787,6 @@ function NewReturn({ onCreated }) {
       setRows([]);
       setReason('damaged');
       setOtherReason('');
-      setAttachments([]);
       onCreated(r);
     } catch (e) {
       toast.error(e.message);
@@ -624,7 +840,7 @@ function NewReturn({ onCreated }) {
                         ID {r.product_id ?? '—'} · SKU {lineSku(r)} · BC {lineBarcode(r)}
                       </p>
                       <p className="mt-0.5 text-[10px] text-mute">
-                        {lineCategory(r)} · Sold {fmtQty(lineQty(r))} · GST {lineGst(r)}%
+                        {lineCategory(r)} · Sold {wholeQty(lineQty(r))} · GST {lineGst(r)}%
                       </p>
                     </div>
                     <Pill tone="mute">{money(lineRate(r))}</Pill>
@@ -634,14 +850,14 @@ function NewReturn({ onCreated }) {
                       mono
                       type="number"
                       min="0"
-                      max={lineQty(r)}
-                      step="0.001"
+                      max={wholeQty(lineQty(r))}
+                      step="1"
                       placeholder="Return qty"
                       value={r.return_quantity}
-                      onChange={(e) => patch(i, 'return_quantity', e.target.value)}
+                      onChange={(e) => patch(i, 'return_quantity', cleanWholeQtyInput(e.target.value, lineQty(r)))}
                     />
                     <span className="flex items-center rounded-ctl border border-hair bg-ground px-3 font-mono text-[12px] text-mute">
-                      / {fmtQty(lineQty(r))}
+                      / {wholeQty(lineQty(r))}
                     </span>
                   </div>
                   <div className="mt-2 flex justify-between font-mono text-[10.5px] text-mute">
@@ -670,14 +886,9 @@ function NewReturn({ onCreated }) {
                 />
               )}
 
-              <Input
-                type="file"
-                accept="image/*"
-                multiple
-                onChange={(e) => setAttachments(Array.from(e.target.files || []))}
-              />
-              <p className="text-[10px] text-mute">
-                Image attachments are captured for review; video support can use this workflow later.
+              <p className="rounded-ctl border border-hair bg-raised px-3 py-2 text-[10.5px] text-mute">
+                After submitting, open the return and generate a QR code so a phone can
+                capture damaged or expired item photos.
               </p>
 
               <div className="flex items-center justify-between rounded-ctl border border-danger/35 bg-danger/10 px-4 py-3">
@@ -711,6 +922,20 @@ function lineQty(line) {
   return line.quantity ?? line.qty ?? 0;
 }
 
+function wholeQtyNumber(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.round(n));
+}
+
+function cleanWholeQtyInput(value, maxValue) {
+  const digits = String(value || '').replace(/\D/g, '');
+  if (!digits) return '';
+  const max = wholeQtyNumber(maxValue);
+  const next = Number(digits);
+  return String(max > 0 ? Math.min(next, max) : next);
+}
+
 function lineRate(line) {
   return line.rate ?? line.unit_price ?? line.price ?? 0;
 }
@@ -736,8 +961,8 @@ function lineDiscount(line) {
 }
 
 function estimateLineRefund(line) {
-  const soldQty = Number(lineQty(line));
-  const returnQty = Number(line.return_quantity || 0);
+  const soldQty = wholeQtyNumber(lineQty(line));
+  const returnQty = wholeQtyNumber(line.return_quantity);
   if (!soldQty || !returnQty) return 0;
   const discountPerUnit = Number(lineDiscount(line) || 0) / soldQty;
   const taxable = Math.max(0, (Number(lineRate(line) || 0) - discountPerUnit) * returnQty);

@@ -1,0 +1,149 @@
+
+> pos-ui@1.0.0 dev
+> vite --host 0.0.0.0 --port 5173
+
+
+  [32m[1mVITE[22m v5.4.21[39m  [2mready in [0m[1m538[22m[2m[0m ms[22m
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5173[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.1.15:[1m5173[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://172.22.32.1:[1m5173[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh + enter[22m[2m to show help[22m
+[2m7:11:00 pm[22m [36m[1m[vite][22m[39m [32m.env changed, restarting server...[39m
+[2m7:11:00 pm[22m [36m[1m[vite][22m[39m server restarted.
+[2m7:15:11 pm[22m [36m[1m[vite][22m[39m [32m.env changed, restarting server...[39m
+[2m7:15:11 pm[22m [36m[1m[vite][22m[39m server restarted.
+[2m7:15:14 pm[22m [36m[1m[vite][22m[39m [32m.env changed, restarting server...[39m
+[2m7:15:14 pm[22m [36m[1m[vite][22m[39m server restarted.
+[2m7:32:49 pm[22m [36m[1m[vite][22m[39m [32m.env changed, restarting server...[39m
+[2m7:32:49 pm[22m [36m[1m[vite][22m[39m server restarted.
+[2m7:32:53 pm[22m [36m[1m[vite][22m[39m [32m.env changed, restarting server...[39m
+[2m7:32:53 pm[22m [36m[1m[vite][22m[39m server restarted.
+[2m8:25:42 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m8:45:16 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/index.css, /src/lib/auth.jsx, /src/pages/PublicInvoicePage.jsx, /src/pages/SettingsPage.jsx, /src/pages/ProductsPage.jsx, /src/pages/StaffPage.jsx, /src/pages/ReturnReports.jsx, /src/pages/Dashboard.jsx, /src/pages/PublicReturnEvidencePage.jsx, /src/pages/InvoicesPage.jsx, /src/pages/Returns.jsx, /src/pages/Billing.jsx[22m
+[2m8:45:16 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m8:45:41 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m8:52:33 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/index.css, /src/lib/auth.jsx, /src/pages/PublicInvoicePage.jsx, /src/pages/SettingsPage.jsx, /src/pages/ProductsPage.jsx, /src/pages/StaffPage.jsx, /src/pages/ReturnReports.jsx, /src/pages/Dashboard.jsx, /src/pages/PublicReturnEvidencePage.jsx, /src/pages/InvoicesPage.jsx, /src/pages/Returns.jsx, /src/pages/Billing.jsx[22m
+[2m8:52:33 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m9:02:55 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/index.css, /src/lib/auth.jsx, /src/pages/PublicInvoicePage.jsx, /src/pages/SettingsPage.jsx, /src/pages/ProductsPage.jsx, /src/pages/StaffPage.jsx, /src/pages/ReturnReports.jsx, /src/pages/Dashboard.jsx, /src/pages/PublicReturnEvidencePage.jsx, /src/pages/InvoicesPage.jsx, /src/pages/Returns.jsx, /src/pages/Billing.jsx[22m
+[2m9:02:55 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m9:03:00 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m9:11:53 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/index.css, /src/lib/auth.jsx, /src/pages/PublicInvoicePage.jsx, /src/pages/SettingsPage.jsx, /src/pages/ProductsPage.jsx, /src/pages/StaffPage.jsx, /src/pages/ReturnReports.jsx, /src/pages/Dashboard.jsx, /src/pages/PublicReturnEvidencePage.jsx, /src/pages/InvoicesPage.jsx, /src/pages/Returns.jsx, /src/pages/Billing.jsx[22m
+[2m9:12:01 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m9:32:15 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m9:32:56 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m9:39:55 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/index.css, /src/lib/auth.jsx, /src/pages/PublicInvoicePage.jsx, /src/pages/SettingsPage.jsx, /src/pages/ProductsPage.jsx, /src/pages/StaffPage.jsx, /src/pages/ReturnReports.jsx, /src/pages/Dashboard.jsx, /src/pages/PublicReturnEvidencePage.jsx, /src/pages/InvoicesPage.jsx, /src/pages/Returns.jsx, /src/pages/Billing.jsx[22m
+[2m9:39:55 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/index.css, /src/pages/PublicInvoicePage.jsx, /src/pages/ProductsPage.jsx, /src/components/ui.jsx, /src/pages/ReturnReports.jsx, /src/pages/Dashboard.jsx, /src/pages/PublicReturnEvidencePage.jsx, /src/pages/InvoicesPage.jsx, /src/pages/Returns.jsx, /src/pages/Billing.jsx, /src/components/StaffSummary.jsx[22m
+[2m9:39:55 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m9:40:28 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m9:47:27 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m9:47:33 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m9:47:40 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m9:47:48 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m9:47:58 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m9:48:05 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m9:48:19 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m9:48:28 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m9:48:41 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m9:48:50 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m9:48:54 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m9:49:06 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m9:49:11 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m9:49:19 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m9:49:32 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m9:52:16 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m10:02:42 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m10:02:50 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m10:02:56 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m10:03:02 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m10:03:25 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m10:03:38 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m10:03:45 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m10:04:21 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m10:04:48 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m10:05:12 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m10:05:37 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m10:06:44 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m10:33:26 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/index.css, /src/lib/auth.jsx, /src/pages/PublicInvoicePage.jsx, /src/pages/SettingsPage.jsx, /src/pages/ProductsPage.jsx, /src/pages/StaffPage.jsx, /src/pages/ReturnReports.jsx, /src/pages/Dashboard.jsx, /src/pages/PublicReturnEvidencePage.jsx, /src/pages/InvoicesPage.jsx, /src/pages/Returns.jsx, /src/pages/Billing.jsx[22m
+[2m10:33:31 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m10:33:38 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m10:33:44 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m10:33:53 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m10:34:11 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m10:34:20 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m10:34:26 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m10:35:06 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m10:53:08 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/index.css, /src/lib/auth.jsx, /src/pages/PublicInvoicePage.jsx, /src/pages/SettingsPage.jsx, /src/pages/ProductsPage.jsx, /src/pages/StaffPage.jsx, /src/pages/ReturnReports.jsx, /src/pages/Dashboard.jsx, /src/pages/PublicReturnEvidencePage.jsx, /src/pages/InvoicesPage.jsx, /src/pages/Returns.jsx, /src/pages/Billing.jsx[22m
+[2m10:54:45 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m11:58:12 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m11:58:31 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m11:58:47 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m11:59:05 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m11:59:18 pm[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m12:00:07 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m12:00:46 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m12:19:58 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/index.css, /src/lib/auth.jsx, /src/pages/PublicInvoicePage.jsx, /src/pages/SettingsPage.jsx, /src/pages/ProductsPage.jsx, /src/pages/StaffPage.jsx, /src/pages/ReturnReports.jsx, /src/pages/Dashboard.jsx, /src/pages/PublicReturnEvidencePage.jsx, /src/pages/InvoicesPage.jsx, /src/pages/Returns.jsx, /src/pages/Billing.jsx[22m
+[2m12:20:06 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/index.css, /src/pages/SettingsPage.jsx, /src/pages/ReturnReports.jsx, /src/pages/Dashboard.jsx, /src/pages/InvoicesPage.jsx, /src/pages/Returns.jsx, /src/pages/Billing.jsx[22m
+[2m12:20:30 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/SettingsPage.jsx, /src/index.css[22m
+[2m12:20:39 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/PublicInvoicePage.jsx, /src/index.css[22m
+[2m12:21:18 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m12:21:28 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m12:21:57 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/InvoicesPage.jsx, /src/index.css[22m
+[2m12:50:22 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m12:50:38 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m12:50:48 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m12:50:56 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m12:51:08 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m12:51:25 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m12:51:44 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m12:52:02 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m12:52:12 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m12:54:50 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m1:04:16 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Billing.jsx, /src/index.css[22m
+[2m1:04:23 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/InvoicesPage.jsx, /src/index.css[22m
+[2m1:04:59 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/InvoicesPage.jsx, /src/index.css[22m
+[2m1:05:20 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/PublicInvoicePage.jsx, /src/index.css[22m
+[2m1:10:17 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/index.css, /src/pages/PublicInvoicePage.jsx, /src/pages/ProductsPage.jsx, /src/components/ui.jsx, /src/pages/ReturnReports.jsx, /src/pages/Dashboard.jsx, /src/pages/PublicReturnEvidencePage.jsx, /src/pages/InvoicesPage.jsx, /src/pages/Returns.jsx, /src/pages/Billing.jsx, /src/components/StaffSummary.jsx[22m
+[2m1:10:22 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/ProductsPage.jsx, /src/index.css[22m
+[2m1:10:33 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Returns.jsx, /src/index.css[22m
+[2m1:10:40 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Returns.jsx, /src/index.css[22m
+[2m1:11:12 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Returns.jsx, /src/index.css[22m
+[2m1:15:34 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/ProductsPage.jsx, /src/index.css[22m
+[2m1:16:22 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/ProductsPage.jsx, /src/index.css[22m
+[2m1:16:22 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/ProductsPage.jsx, /src/index.css[22m
+[2m1:22:22 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/index.css, /src/lib/auth.jsx, /src/pages/PublicInvoicePage.jsx, /src/pages/SettingsPage.jsx, /src/pages/ProductsPage.jsx, /src/pages/StaffPage.jsx, /src/pages/ReturnReports.jsx, /src/pages/Dashboard.jsx, /src/pages/PublicReturnEvidencePage.jsx, /src/pages/InvoicesPage.jsx, /src/pages/Returns.jsx, /src/pages/Billing.jsx[22m
+[2m1:23:27 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Dashboard.jsx, /src/index.css[22m
+[2m1:23:32 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Dashboard.jsx, /src/index.css[22m
+[2m1:24:03 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Dashboard.jsx, /src/index.css[22m
+[2m1:24:10 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Dashboard.jsx, /src/index.css[22m
+[2m1:28:23 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/Dashboard.jsx, /src/index.css[22m
+[2m1:34:56 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/ReturnReports.jsx, /src/index.css[22m
+[2m1:35:02 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/ReturnReports.jsx, /src/index.css[22m
+[2m1:35:08 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/ReturnReports.jsx, /src/index.css[22m
+[2m1:35:42 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/ReturnReports.jsx, /src/index.css[22m
+[2m1:35:52 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/ReturnReports.jsx, /src/index.css[22m
+[2m1:36:07 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/ReturnReports.jsx, /src/index.css[22m
+[2m1:36:37 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/ReturnReports.jsx, /src/index.css[22m
+[2m1:36:42 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/ReturnReports.jsx, /src/index.css[22m
+[2m1:38:51 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/ReturnReports.jsx, /src/index.css[22m
+[2m1:46:59 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/index.css, /src/lib/auth.jsx, /src/pages/PublicInvoicePage.jsx, /src/pages/SettingsPage.jsx, /src/pages/ProductsPage.jsx, /src/pages/StaffPage.jsx, /src/pages/ReturnReports.jsx, /src/pages/Dashboard.jsx, /src/pages/PublicReturnEvidencePage.jsx, /src/pages/InvoicesPage.jsx, /src/pages/Returns.jsx, /src/pages/Billing.jsx[22m
+[2m2:09:59 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/PublicInvoicePage.jsx, /src/index.css[22m
+[2m2:10:05 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/PublicInvoicePage.jsx, /src/index.css[22m
+[2m2:50:00 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/pages/PublicInvoicePage.jsx, /src/index.css[22m
+[2m2:56:42 am[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/index.css, /src/lib/auth.jsx, /src/pages/PublicInvoicePage.jsx, /src/pages/SettingsPage.jsx, /src/pages/ProductsPage.jsx, /src/pages/StaffPage.jsx, /src/pages/ReturnReports.jsx, /src/pages/Dashboard.jsx, /src/pages/PublicReturnEvidencePage.jsx, /src/pages/InvoicesPage.jsx, /src/pages/Returns.jsx, /src/pages/Billing.jsx[22m
+[2m3:36:30 am[22m [36m[1m[vite][22m[39m [32m.env changed, restarting server...[39m
+[2m3:36:30 am[22m [36m[1m[vite][22m[39m server restarted.
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5173[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.0.127:[1m5173[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://172.22.32.1:[1m5173[22m/[39m
+[2m3:36:33 am[22m [36m[1m[vite][22m[39m [32m.env changed, restarting server...[39m
+[2m3:36:34 am[22m [36m[1m[vite][22m[39m server restarted.
+[2m3:38:21 am[22m [36m[1m[vite][22m[39m [32m.env changed, restarting server...[39m
+[2m3:38:21 am[22m [36m[1m[vite][22m[39m server restarted.
+[2m3:39:03 am[22m [36m[1m[vite][22m[39m [32m.env changed, restarting server...[39m
+[2m3:39:03 am[22m [36m[1m[vite][22m[39m server restarted.
+[2m3:39:04 am[22m [36m[1m[vite][22m[39m [32m.env changed, restarting server...[39m
+[2m3:39:04 am[22m [36m[1m[vite][22m[39m server restarted.
+[2m3:39:06 am[22m [36m[1m[vite][22m[39m [32m.env changed, restarting server...[39m
+[2m3:39:07 am[22m [36m[1m[vite][22m[39m server restarted.

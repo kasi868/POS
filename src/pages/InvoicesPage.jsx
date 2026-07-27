@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import JsBarcode from 'jsbarcode';
-import { Invoices } from '../lib/api';
+import { Invoices, Settings } from '../lib/api';
 import { useAuth, ROLES } from '../lib/auth';
-import { useAsync } from '../lib/useAsync';
+import { useAsync, useInvalidateOn } from '../lib/useAsync';
+import { useToast } from '../components/Toast';
 import { money, rupees, dateStr, timeStr, invoiceTotal, methodLabel } from '../lib/format';
 import { Page } from '../components/Shell';
 import {
   STORE_CONFIG,
+  storeFromBranding,
   storeBranchLabel,
   storeGstinLabel,
 } from '../config/storeConfig';
@@ -22,16 +24,33 @@ import {
 
 export default function InvoicesPage() {
   const [selected, setSelected] = useState(null);
+  const [branding, setBranding] = useState(null);
   const list = useAsync(() => Invoices.list({ limit: 50 }), []);
+  const store = branding ? storeFromBranding(branding) : STORE_CONFIG;
+  useInvalidateOn(['invoices', 'returns', 'payments'], list.reload);
+
+  useEffect(() => {
+    let cancelled = false;
+    Settings.invoiceBranding()
+      .then((data) => {
+        if (!cancelled) setBranding(data);
+      })
+      .catch(() => {
+        if (!cancelled) setBranding(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   return (
     <Page
       title={selected ? 'Invoice Detail' : 'Invoices'}
-      subtitle={storeBranchLabel()}
+      subtitle={storeBranchLabel(store)}
       chip={selected?.invoice_number}
     >
       {selected ? (
-        <Detail invoice={selected} onBack={() => setSelected(null)} />
+        <Detail invoice={selected} store={store} onBack={() => setSelected(null)} />
       ) : (
         <List list={list} onSelect={setSelected} />
       )}
@@ -118,13 +137,16 @@ function List({ list, onSelect }) {
   );
 }
 
-function Detail({ invoice, onBack }) {
+function Detail({ invoice, store, onBack }) {
   const { user } = useAuth();
+  const toast = useToast();
   const canSeePayments = user.role !== ROLES.SP;
+  const canResend = user.role === ROLES.BM;
   const pay = useAsync(
     () => (canSeePayments ? Invoices.payments(invoice.id) : Promise.resolve([])),
     [invoice.id],
   );
+  const notifications = useAsync(() => Invoices.notifications(invoice.id), [invoice.id]);
 
   const total = invoiceTotal(invoice);
 
@@ -271,11 +293,46 @@ function Detail({ invoice, onBack }) {
               </Panel>
             </div>
           )}
+
+          <Panel className="p-6">
+            <div className="flex items-center justify-between">
+              <span className="text-[10.5px] font-semibold tracking-[0.12em] text-mute">
+                NOTIFICATIONS
+              </span>
+              <span className="font-mono text-[10px] text-mute">
+                {(notifications.data ?? []).length} records
+              </span>
+            </div>
+            {notifications.loading && !notifications.data ? (
+              <Loading />
+            ) : !(notifications.data ?? []).length ? (
+              <p className="mt-4 text-[12px] text-mute">No notification records for this invoice.</p>
+            ) : (
+              <div className="mt-4 space-y-2">
+                {(notifications.data ?? []).map((row) => (
+                  <NotificationRow
+                    key={row.id}
+                    row={row}
+                    canResend={canResend}
+                    onResend={async () => {
+                      try {
+                        await Invoices.resendNotification(invoice.id, row.channel);
+                        toast.ok(`${row.channel.toUpperCase()} queued`);
+                        await notifications.reload();
+                      } catch (err) {
+                        toast.error(err.message);
+                      }
+                    }}
+                  />
+                ))}
+              </div>
+            )}
+          </Panel>
         </div>
 
         <div className="space-y-3">
-          <Receipt invoice={invoice} total={total} />
-          <Button variant="secondary" className="w-full py-2.5" onClick={() => printReceipt(invoice)}>
+          <Receipt invoice={invoice} total={total} store={store} />
+          <Button variant="secondary" className="w-full py-2.5" onClick={() => printReceipt(invoice, store)}>
             Print receipt
           </Button>
         </div>
@@ -290,6 +347,34 @@ function Meta({ label, a, b }) {
       <p className="text-[9px] font-semibold tracking-[0.09em] text-mute">{label}</p>
       <p className="mt-1.5 text-[13.5px] font-medium text-bone">{a}</p>
       {b ? <p className="font-mono text-[10.5px] text-mute">{b}</p> : null}
+    </div>
+  );
+}
+
+function NotificationRow({ row, canResend, onResend }) {
+  const tone = row.status === 'sent' ? 'ok' : row.status === 'failed' ? 'danger' : row.status === 'queued' ? 'amber' : 'mute';
+  return (
+    <div className="rounded-ctl border border-hair bg-raised px-4 py-3">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2">
+            <Pill tone={tone}>{row.status.toUpperCase()}</Pill>
+            <span className="font-mono text-[12px] uppercase text-dim">{row.channel}</span>
+            <span className="font-mono text-[11px] text-mute">{row.phone || 'no phone'}</span>
+          </div>
+          <p className="mt-2 font-mono text-[10.5px] text-mute">
+            Attempts {row.attempts} · Sent {row.sent_at ? timeStr(row.sent_at) : '-'} · SID {row.twilio_sid || '-'}
+          </p>
+          {row.error_message ? (
+            <p className="mt-1 text-[11px] text-danger">{row.error_message}</p>
+          ) : null}
+        </div>
+        {canResend ? (
+          <Button variant="secondary" className="px-3 py-1.5 text-[11px]" onClick={onResend}>
+            Resend
+          </Button>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -369,64 +454,65 @@ function Receipt({ invoice, total, store = STORE_CONFIG }) {
   }, [invoice?.invoice_number]);
 
   return (
-    <div className="rounded-t bg-[#F7F3EA] px-5 pb-6 pt-6 text-[#1A1712] shadow-lg print:shadow-none">
+    <div className="relative overflow-hidden rounded-t bg-[#FFFFFF] px-5 pb-6 pt-6 text-[#111111] shadow-lg print:shadow-none">
+      <div className="relative">
       <p className="text-center text-[15px] font-bold tracking-[0.16em]">{store.name}</p>
       {storeBranchLabel(store) && (
-        <p className="mt-1 text-center text-[9px] text-[#7A7267]">{storeBranchLabel(store)}</p>
+        <p className="mt-1 text-center text-[9px] text-[#222222]">{storeBranchLabel(store)}</p>
       )}
       {storeGstinLabel(store) && (
-        <p className="text-center font-mono text-[9px] text-[#7A7267]">{storeGstinLabel(store)}</p>
+        <p className="text-center font-mono text-[9px] text-[#222222]">{storeGstinLabel(store)}</p>
       )}
 
-      <div className="my-3 border-t border-dashed border-[#D8D0C2]" />
+      <div className="my-3 border-t border-dashed border-[#6B7280]" />
 
       <div className="flex justify-between font-mono text-[9.5px]">
         <span className="font-bold">TAX INVOICE</span>
-        <span className="text-[#7A7267]">{invoice.invoice_number}</span>
+        <span className="text-[#222222]">{invoice.invoice_number}</span>
       </div>
-      <div className="mt-1 flex justify-between font-mono text-[9px] text-[#7A7267]">
+      <div className="mt-1 flex justify-between font-mono text-[9px] text-[#222222]">
         <span>{dateStr(invoice.date)}</span>
         <span>staff #{invoice.staff_id}</span>
       </div>
-      <div className="mt-1 flex justify-between font-mono text-[9px] text-[#7A7267]">
+      <div className="mt-1 flex justify-between font-mono text-[9px] text-[#222222]">
         <span>{timeStr(invoice.created_at)}</span>
         <span>{methodLabel(invoice.payment_method)}</span>
       </div>
 
-      <div className="my-3 border-t border-dashed border-[#D8D0C2]" />
+      <div className="my-3 border-t border-dashed border-[#6B7280]" />
 
       {invoice.customer_id ? (
         <>
-          <div className="space-y-1.5 font-mono text-[9px] text-[#7A7267]">
+          <div className="space-y-1.5 font-mono text-[9px] text-[#222222]">
             <Rrow l="Customer" v={invoice.party_name || 'Customer'} />
             <Rrow l="Customer ID" v={invoice.customer_id} />
           </div>
 
-          <div className="my-3 border-t border-dashed border-[#D8D0C2]" />
+          <div className="my-3 border-t border-dashed border-[#6B7280]" />
         </>
       ) : null}
 
       <ReceiptItems invoice={invoice} />
 
-      <div className="my-3 border-t border-dashed border-[#D8D0C2]" />
+      <div className="my-3 border-t border-dashed border-[#6B7280]" />
 
-      <div className="space-y-1.5 font-mono text-[9px] text-[#7A7267]">
+      <div className="space-y-1.5 font-mono text-[9px] text-[#222222]">
         <Rrow l="Taxable" v={money(invoice.taxable_value)} />
         <Rrow l="CGST" v={money(invoice.cgst)} />
         <Rrow l="SGST" v={money(invoice.sgst)} />
         <Rrow l="IGST" v={money(invoice.igst)} />
       </div>
 
-      <div className="mt-4 flex items-center justify-between rounded-sm bg-[#1A1712] px-3 py-2">
-        <span className="font-mono text-[10.5px] font-bold tracking-wide text-[#F7F3EA]">
+      <div className="mt-4 flex items-center justify-between rounded-sm bg-[#111111] px-3 py-2">
+        <span className="font-mono text-[10.5px] font-bold tracking-wide text-white">
           TOTAL
         </span>
-        <span className="font-mono text-[12.5px] font-bold text-[#F7F3EA]">
+        <span className="font-mono text-[12.5px] font-bold text-white">
           {rupees(total)}
         </span>
       </div>
 
-      <div className="mt-3 flex justify-between font-mono text-[9px] uppercase text-[#7A7267]">
+      <div className="mt-3 flex justify-between font-mono text-[9px] uppercase text-[#222222]">
         <span>{methodLabel(invoice.payment_method)}</span>
         <span>{money(total)}</span>
       </div>
@@ -434,10 +520,11 @@ function Receipt({ invoice, total, store = STORE_CONFIG }) {
       <div className="mt-5 flex justify-center overflow-hidden">
         <svg ref={barcodeRef} className="max-w-full" />
       </div>
-      <p className="mt-2 text-center text-[8px] text-[#7A7267]">{store.receiptFooter}</p>
-      <p className="mt-1 text-center text-[8px] text-[#7A7267]">
+      <p className="mt-2 text-center text-[8px] text-[#222222]">{store.receiptFooter}</p>
+      <p className="mt-1 text-center text-[8px] text-[#222222]">
         Computer Generated Invoice
       </p>
+      </div>
     </div>
   );
 }
@@ -446,7 +533,7 @@ function ReceiptItems({ invoice }) {
   const rows = invoiceLines(invoice);
   if (!rows.length) {
     return (
-      <div className="rounded-sm border border-[#D8D0C2] px-2 py-2 text-center text-[9px] text-[#7A7267]">
+      <div className="rounded-sm border border-[#6B7280] px-2 py-2 text-center text-[9px] text-[#222222]">
         Product line details unavailable for this invoice record.
       </div>
     );
@@ -456,24 +543,24 @@ function ReceiptItems({ invoice }) {
     <div className="space-y-2">
       {rows.map((line, index) => (
         <div key={line.id || line.order_item_id || index} className="font-mono text-[9px]">
-          <div className="font-semibold text-[#1A1712]">{lineName(line)}</div>
-          <div className="mt-0.5 text-[#7A7267]">
+          <div className="font-semibold text-[#111111]">{lineName(line)}</div>
+          <div className="mt-0.5 text-[#222222]">
             ID {line.product_id ?? '—'} · SKU {lineSku(line)} · BC {lineBarcode(line)}
           </div>
-          <div className="mt-0.5 text-[#7A7267]">
+          <div className="mt-0.5 text-[#222222]">
             Category {lineCategory(line)}{lineMrp(line) != null ? ` · MRP ${money(lineMrp(line))}` : ''}
           </div>
-          <div className="mt-0.5 flex justify-between text-[#7A7267]">
+          <div className="mt-0.5 flex justify-between text-[#222222]">
             <span>
               Qty: {lineQty(line)} x {rupees(lineRate(line))}
             </span>
             <span>GST {lineGst(line)}%</span>
           </div>
-          <div className="mt-0.5 flex justify-between text-[#7A7267]">
+          <div className="mt-0.5 flex justify-between text-[#222222]">
             <span>Discount {money(lineDiscount(line))}</span>
             <span>Tax {money(lineTax(line))}</span>
           </div>
-          <div className="mt-0.5 text-right font-semibold text-[#1A1712]">
+          <div className="mt-0.5 text-right font-semibold text-[#111111]">
             Total {rupees(lineTotal(line))}
           </div>
         </div>
@@ -486,7 +573,7 @@ function Rrow({ l, v }) {
   return (
     <div className="flex justify-between">
       <span>{l}</span>
-      <span className="text-[#1A1712]">{v}</span>
+      <span className="text-[#111111]">{v}</span>
     </div>
   );
 }
@@ -498,48 +585,50 @@ function receiptStyles() {
     html, body {
       margin: 0;
       background: #fff;
-      color: #1A1712;
+      color: #111111;
       font-family: Arial, Helvetica, sans-serif;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }
     body { padding: 0; }
     .receipt {
+      position: relative;
       width: 80mm;
       max-width: 100%;
       margin: 0 auto;
       overflow: hidden;
-      background: #F7F3EA;
-      color: #1A1712;
+      background: #FFFFFF;
+      color: #111111;
       padding: 6mm 5mm;
       font-size: 9px;
       line-height: 1.35;
     }
+    .receipt-content { position: relative; z-index: 1; }
     .center { text-align: center; }
     .store { font-size: 15px; font-weight: 800; letter-spacing: 0.16em; }
-    .muted { color: #7A7267; }
+    .muted { color: #222222; }
     .mono { font-family: "Courier New", monospace; }
-    .rule { border-top: 1px dashed #D8D0C2; margin: 10px 0; }
+    .rule { border-top: 1px dashed #6B7280; margin: 10px 0; }
     .row { display: flex; justify-content: space-between; gap: 10px; }
-    .row span:last-child { text-align: right; color: #1A1712; }
+    .row span:last-child { text-align: right; color: #111111; }
     .section-title {
       margin-bottom: 5px;
       font-size: 8px;
       font-weight: 800;
       letter-spacing: 0.1em;
       text-transform: uppercase;
-      color: #7A7267;
+      color: #222222;
     }
     .item { margin-bottom: 8px; font-family: "Courier New", monospace; }
-    .item-name { font-weight: 700; color: #1A1712; overflow-wrap: anywhere; }
-    .item-line { margin-top: 2px; display: flex; justify-content: space-between; gap: 8px; color: #7A7267; }
-    .item-total { margin-top: 2px; text-align: right; font-weight: 700; color: #1A1712; }
+    .item-name { font-weight: 700; color: #111111; overflow-wrap: anywhere; }
+    .item-line { margin-top: 2px; display: flex; justify-content: space-between; gap: 8px; color: #222222; }
+    .item-total { margin-top: 2px; text-align: right; font-weight: 700; color: #111111; }
     .unavailable {
-      border: 1px solid #D8D0C2;
+      border: 1px solid #6B7280;
       border-radius: 2px;
       padding: 7px;
       text-align: center;
-      color: #7A7267;
+      color: #222222;
     }
     .total-box {
       display: flex;
@@ -548,18 +637,19 @@ function receiptStyles() {
       gap: 10px;
       margin-top: 12px;
       border-radius: 3px;
-      background: #1A1712;
-      color: #F7F3EA;
+      background: #111111;
+      color: #FFFFFF;
       padding: 8px 10px;
       font-family: "Courier New", monospace;
       font-weight: 800;
       letter-spacing: 0.04em;
     }
     .total-box span:last-child { white-space: nowrap; }
+    .total-box span { color: #fff; }
     .payment { margin-top: 10px; text-transform: uppercase; }
     .barcode-wrap { margin-top: 14px; display: flex; justify-content: center; overflow: hidden; }
     #invoice-barcode { max-width: 100%; }
-    .footer { margin-top: 10px; text-align: center; color: #7A7267; }
+    .footer { margin-top: 10px; text-align: center; color: #222222; }
   `;
 }
 
@@ -569,11 +659,12 @@ function PrintableReceipt({ invoice, store = STORE_CONFIG }) {
 
   return (
     <main className="receipt">
-      <div className="center">
-        <div className="store">{store.name}</div>
-        {storeBranchLabel(store) && <div className="muted">{storeBranchLabel(store)}</div>}
-        {storeGstinLabel(store) && <div className="mono muted">{storeGstinLabel(store)}</div>}
-      </div>
+      <div className="receipt-content">
+        <div className="center">
+          <div className="store">{store.name}</div>
+          {storeBranchLabel(store) && <div className="muted">{storeBranchLabel(store)}</div>}
+          {storeGstinLabel(store) && <div className="mono muted">{storeGstinLabel(store)}</div>}
+        </div>
 
       <div className="rule" />
 
@@ -664,15 +755,29 @@ function PrintableReceipt({ invoice, store = STORE_CONFIG }) {
         <div>{store.name}</div>
         <div>{store.receiptFooter}</div>
       </div>
+      </div>
     </main>
   );
 }
 
-async function printReceipt(invoice) {
+function waitForImages(doc) {
+  const images = Array.from(doc.images || []);
+  return Promise.all(
+    images.map((img) => {
+      if (img.complete) return Promise.resolve();
+      return new Promise((resolve) => {
+        img.addEventListener('load', resolve, { once: true });
+        img.addEventListener('error', resolve, { once: true });
+      });
+    }),
+  );
+}
+
+async function printReceipt(invoice, store = STORE_CONFIG) {
   const win = window.open('', '_blank', 'width=420,height=720');
   if (!win) return;
 
-  const html = renderToStaticMarkup(<PrintableReceipt invoice={invoice} store={STORE_CONFIG} />);
+  const html = renderToStaticMarkup(<PrintableReceipt invoice={invoice} store={store} />);
 
   win.document.open();
   win.document.write(`
@@ -708,6 +813,7 @@ async function printReceipt(invoice) {
   }
 
   await win.document.fonts?.ready;
+  await waitForImages(win.document);
   await new Promise((resolve) => win.setTimeout(resolve, 150));
   win.focus();
   win.print();

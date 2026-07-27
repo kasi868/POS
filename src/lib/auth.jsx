@@ -48,44 +48,30 @@ export function AuthProvider({ children }) {
   // Restore session on hard refresh.
   useEffect(() => {
     let alive = true;
-    const delays = [800, 1600, 3200, 5000];
     (async () => {
       if (!tokens.access && !tokens.refresh) {
         setBooting(false);
         return;
       }
-      let attempt = 0;
-      while (alive) {
-        try {
+      try {
+        setBootMessage(STATUS_MESSAGES.RESTORING_SESSION);
+        const me = await Auth.me({ retries: 0 });
+        if (alive) {
+          setUser(me);
+          setBooting(false);
+        }
+      } catch (err) {
+        if (err?.status === 401 || !isNetworkError(err)) {
+          tokens.clear();
+        }
+        if (alive) {
+          setUser(null);
           setBootMessage(
-            attempt ? STATUS_MESSAGES.RECONNECTING : STATUS_MESSAGES.RESTORING_SESSION,
+            isNetworkError(err)
+              ? STATUS_MESSAGES.POS_SERVER_UNAVAILABLE
+              : STATUS_MESSAGES.RESTORING_SESSION,
           );
-          const me = await Auth.me();
-          if (alive) {
-            setUser(me);
-            setBooting(false);
-          }
-          return;
-        } catch (err) {
-          if (err?.status === 401) {
-            tokens.clear();
-            if (alive) {
-              setUser(null);
-              setBooting(false);
-            }
-            return;
-          }
-          if (!isNetworkError(err)) {
-            tokens.clear();
-            if (alive) {
-              setUser(null);
-              setBooting(false);
-            }
-            return;
-          }
-          const wait = delays[Math.min(attempt, delays.length - 1)];
-          attempt += 1;
-          await new Promise((resolve) => setTimeout(resolve, wait));
+          setBooting(false);
         }
       }
     })();

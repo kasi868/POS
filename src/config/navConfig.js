@@ -12,4 +12,6 @@ export const NAV_CONFIG = [
   
   // Reports and dashboards
   { to: '/dashboard', label: 'Reports', glyph: '◪', roles: [ROLES.BM, ROLES.SM, ROLES.SP] },
+  { to: '/return-reports', label: 'Return BI', glyph: '▥', roles: [ROLES.BM, ROLES.SM] },
+  { to: '/settings', label: 'Settings', glyph: '⚙', roles: [ROLES.BM] },
 ];

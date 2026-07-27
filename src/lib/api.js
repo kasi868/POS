@@ -9,13 +9,46 @@
 
 import { API_CONFIG } from '../config/appConfig';
 import { ERROR_MESSAGES } from '../constants/messages';
+import { emitDataChange } from './sync';
 
 const BASE = `${API_CONFIG.baseUrl}${API_CONFIG.versionPath}`;
 const REQUEST_TIMEOUT_MS = API_CONFIG.requestTimeoutMs;
+const CHECKOUT_TIMEOUT_MS = 90_000;
 const NETWORK_RETRY_DELAYS = [600, 1400, 3000];
 
 const KEY_ACCESS = 'pos.access';
 const KEY_REFRESH = 'pos.refresh';
+const KEY_TERMINAL = 'pos.terminal_id';
+const KEY_TERMINAL_SECRET = 'pos.terminal_secret';
+
+function makeTerminalId() {
+  const random =
+    typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID().replace(/-/g, '').slice(0, 8)
+      : `${Date.now().toString(36)}${Math.random().toString(16).slice(2, 6)}`;
+  return `TERM-${random.toUpperCase()}`;
+}
+
+export const terminal = {
+  get id() {
+    if (typeof localStorage === 'undefined') return 'default';
+    let id = localStorage.getItem(KEY_TERMINAL);
+    if (!id) {
+      id = makeTerminalId();
+      localStorage.setItem(KEY_TERMINAL, id);
+    }
+    return id;
+  },
+  get secret() {
+    if (typeof localStorage === 'undefined') return '';
+    return localStorage.getItem(KEY_TERMINAL_SECRET) || '';
+  },
+  setSecret(secret) {
+    if (typeof localStorage === 'undefined') return;
+    if (secret) localStorage.setItem(KEY_TERMINAL_SECRET, secret);
+    else localStorage.removeItem(KEY_TERMINAL_SECRET);
+  },
+};
 
 export const tokens = {
   get access() {
@@ -56,11 +89,6 @@ function emitConnection(status, detail) {
   window.dispatchEvent(new CustomEvent('pos:connection', { detail: { status, detail } }));
 }
 
-function emitDataChange(path, method) {
-  if (typeof window === 'undefined') return;
-  window.dispatchEvent(new CustomEvent('pos:data-changed', { detail: { path, method } }));
-}
-
 /**
  * FastAPI returns `{detail: "..."}` for HTTPException and our AppError handler,
  * but `{detail: [{loc, msg, type}, ...]}` for pydantic validation failures.
@@ -68,18 +96,19 @@ function emitDataChange(path, method) {
  */
 function readDetail(body, status) {
   if (!body) return `Request failed (${status})`;
-  if (typeof body.message === 'string') return body.message;
-  if (body.error && typeof body.error.message === 'string') return body.error.message;
-  const d = body.detail;
+  const d = body.details ?? body.detail;
   if (typeof d === 'string') return d;
   if (Array.isArray(d)) {
-    return d
+    const message = d
       .map((e) => {
         const field = Array.isArray(e.loc) ? e.loc.slice(1).join('.') : '';
         return field ? `${field}: ${e.msg}` : e.msg;
       })
       .join(' · ');
+    if (message) return message;
   }
+  if (typeof body.message === 'string') return body.message;
+  if (body.error && typeof body.error.message === 'string') return body.error.message;
   return `Request failed (${status})`;
 }
 
@@ -89,11 +118,13 @@ async function doRefresh() {
   const rt = tokens.refresh;
   if (!rt) throw new ApiError(ERROR_MESSAGES.SESSION_EXPIRED, 401);
 
-  // NOTE: the backend declares `refresh_token` as a bare query param,
-  // so it must go in the query string, not the JSON body.
   const res = await fetchWithTimeout(
-    `${BASE}/auth/refresh?refresh_token=${encodeURIComponent(rt)}`,
-    { method: 'POST' },
+    `${BASE}/auth/refresh`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: rt }),
+    },
   );
   if (!res.ok) {
     tokens.clear();
@@ -138,7 +169,25 @@ async function waitUntilOnline() {
   });
 }
 
-async function raw(path, { method = 'GET', body, params, auth = true } = {}) {
+function requestId(prefix) {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+    return `${prefix}-${crypto.randomUUID()}`;
+  }
+  return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+function terminalHeaders(extra = {}) {
+  return {
+    'X-Terminal-Id': terminal.id,
+    ...(terminal.secret ? { 'X-Terminal-Secret': terminal.secret } : {}),
+    ...extra,
+  };
+}
+
+async function raw(
+  path,
+  { method = 'GET', body, params, auth = true, headers: extraHeaders, timeoutMs } = {},
+) {
   let url = `${BASE}${path}`;
   if (params) {
     const qs = new URLSearchParams(
@@ -147,15 +196,20 @@ async function raw(path, { method = 'GET', body, params, auth = true } = {}) {
     if (qs) url += `?${qs}`;
   }
 
-  const headers = {};
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const headers = { ...(extraHeaders || {}) };
+  const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
+  if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
   if (auth && tokens.access) headers.Authorization = `Bearer ${tokens.access}`;
 
-  const res = await fetchWithTimeout(url, {
-    method,
-    headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  const res = await fetchWithTimeout(
+    url,
+    {
+      method,
+      headers,
+      body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
+    },
+    timeoutMs ?? REQUEST_TIMEOUT_MS,
+  );
   return res;
 }
 
@@ -227,6 +281,11 @@ export const api = {
   put: (p, body, opts) => request(p, { ...opts, method: 'PUT', body }),
   patch: (p, body, params, opts) => request(p, { ...opts, method: 'PATCH', body, params }),
   del: (p, opts) => request(p, { ...opts, method: 'DELETE' }),
+  upload: (p, file, opts) => {
+    const form = new FormData();
+    form.append('file', file);
+    return request(p, { ...opts, method: 'POST', body: form });
+  },
 };
 
 /* ------------------------------------------------------------------ *
@@ -240,7 +299,7 @@ export const Auth = {
       body: { employee_code, password },
       auth: false,
     }),
-  me: () => api.get('/auth/me'),
+  me: (opts) => api.get('/auth/me', undefined, opts),
   changePassword: (old_password, new_password) =>
     api.post('/auth/change-password', { old_password, new_password }),
 };
@@ -252,7 +311,7 @@ export const Staff = {
   update: (id, payload) => api.put(`/staff/${id}`, payload),
   setStatus: (id, is_active) => api.patch(`/staff/${id}/status`, { is_active }),
   resetPassword: (id, new_password) =>
-    api.post(`/staff/${id}/reset-password`, undefined, { new_password }),
+    api.post(`/staff/${id}/reset-password`, { new_password }),
   report: (id) => api.get(`/staff/${id}/report`),
   remove: (id) => api.del(`/staff/${id}`),
 };
@@ -280,22 +339,94 @@ export const Customers = {
   update: (id, payload) => api.put(`/customers/${id}`, payload),
 };
 
+const checkoutAttempts = new Map();
+
 export const Billing = {
-  startCart: (payload = {}) => api.post('/pos/cart', payload, undefined, { retries: 2 }),
+  activeCart: (inter_state = false) =>
+    api.get('/pos/cart/active', { inter_state }, { headers: terminalHeaders(), retries: 0 }),
+  renewLease: (orderId) =>
+    api.post(`/pos/cart/${orderId}/lease/renew`, undefined, undefined, {
+      headers: terminalHeaders(),
+    }),
+  startCart: (payload = {}) =>
+    api.post('/pos/cart', payload, undefined, { headers: terminalHeaders() }),
+  cancelCart: (orderId) =>
+    api.post(`/pos/cart/${orderId}/cancel`, undefined, undefined, { headers: terminalHeaders() }),
+  voidCart: (orderId) =>
+    api.post(`/pos/cart/${orderId}/void`, undefined, undefined, { headers: terminalHeaders() }),
+  cleanupExpiredCarts: () =>
+    api.post('/pos/cart/cleanup', undefined, undefined, { headers: terminalHeaders() }),
   attachCustomer: (orderId, customer_id) =>
-    api.patch(`/pos/cart/${orderId}/customer`, { customer_id }),
+    api.patch(`/pos/cart/${orderId}/customer`, { customer_id }, undefined, {
+      headers: terminalHeaders(),
+    }),
   scan: (orderId, barcode, quantity = 1) =>
-    api.post(`/pos/cart/${orderId}/scan`, { barcode, quantity }),
+    api.post(`/pos/cart/${orderId}/scan`, { barcode, quantity }, undefined, {
+      headers: terminalHeaders(),
+    }),
   updateLine: (orderId, itemId, { product_id, quantity }) =>
-    api.patch(`/pos/cart/${orderId}/items/${itemId}`, undefined, {
+    api.patch(`/pos/cart/${orderId}/items/${itemId}`, {
       product_id,
       quantity,
+    }, undefined, {
+      headers: terminalHeaders(),
     }),
-  removeLine: (orderId, itemId) => api.del(`/pos/cart/${orderId}/items/${itemId}`),
+  removeLine: (orderId, itemId) =>
+    api.del(`/pos/cart/${orderId}/items/${itemId}`, { headers: terminalHeaders() }),
   totals: (orderId, inter_state = false) =>
-    api.get(`/pos/cart/${orderId}/totals`, { inter_state }),
-  checkout: (orderId, payment_method, inter_state = false) =>
-    api.post(`/pos/cart/${orderId}/checkout`, { payment_method, inter_state }),
+    api.get(`/pos/cart/${orderId}/totals`, { inter_state }, { headers: terminalHeaders() }),
+  checkout: (orderId, payloadOrMethod, inter_state = false) => {
+    const payload =
+      typeof payloadOrMethod === 'string'
+        ? { payment_method: payloadOrMethod, inter_state }
+        : { ...(payloadOrMethod || {}), inter_state: payloadOrMethod?.inter_state ?? inter_state };
+    let idempotencyKey = checkoutAttempts.get(orderId);
+    if (!idempotencyKey) {
+      idempotencyKey = requestId(`pos-checkout-${orderId}`);
+      checkoutAttempts.set(orderId, idempotencyKey);
+    }
+    return api.post(`/pos/cart/${orderId}/checkout`, payload, undefined, {
+      headers: terminalHeaders({ 'Idempotency-Key': idempotencyKey }),
+      timeoutMs: CHECKOUT_TIMEOUT_MS,
+    }).then(
+      (result) => {
+        checkoutAttempts.delete(orderId);
+        return result;
+      },
+      (error) => {
+        // Preserve the key when delivery is uncertain, preventing duplicate invoices on retry.
+        if (!isNetworkError(error) && error?.status !== 409) checkoutAttempts.delete(orderId);
+        throw error;
+      },
+    );
+  },
+  clearCheckoutAttempt: (orderId) => checkoutAttempts.delete(orderId),
+};
+
+export const EnterprisePOS = {
+  timeline: (params = {}) => api.get('/pos/enterprise/timeline', params, { headers: terminalHeaders() }),
+  approvals: (params = {}) => api.get('/pos/enterprise/approvals', params, { headers: terminalHeaders() }),
+  requestApproval: (payload) =>
+    api.post('/pos/enterprise/approvals', payload, undefined, { headers: terminalHeaders() }),
+  approve: (id, payload = {}) =>
+    api.post(`/pos/enterprise/approvals/${id}/approve`, payload, undefined, { headers: terminalHeaders() }),
+  reject: (id, payload = {}) =>
+    api.post(`/pos/enterprise/approvals/${id}/reject`, payload, undefined, { headers: terminalHeaders() }),
+  shifts: () => api.get('/pos/enterprise/shifts', undefined, { headers: terminalHeaders() }),
+  activeShift: () => api.get('/pos/enterprise/shifts/active', undefined, { headers: terminalHeaders() }),
+  openShift: (payload) =>
+    api.post('/pos/enterprise/shifts/open', payload, undefined, { headers: terminalHeaders() }),
+  closeShift: (id, payload) =>
+    api.post(`/pos/enterprise/shifts/${id}/close`, payload, undefined, { headers: terminalHeaders() }),
+  drawerEvent: (payload) =>
+    api.post('/pos/enterprise/drawer-events', payload, undefined, { headers: terminalHeaders() }),
+  registerTerminal: (payload) =>
+    api.post('/pos/enterprise/terminals/register', payload, undefined, {
+      headers: terminalHeaders(),
+    }).then((result) => {
+      if (payload?.secret) terminal.setSecret(payload.secret);
+      return result;
+    }),
 };
 
 export const Invoices = {
@@ -303,6 +434,9 @@ export const Invoices = {
   get: (id) => api.get(`/invoices/${id}`),
   byNumber: (n) => api.get(`/invoices/number/${encodeURIComponent(n)}`),
   payments: (id) => api.get(`/invoices/${id}/payments`),
+  notifications: (id) => api.get(`/invoices/${id}/notifications`),
+  resendNotification: (id, channel) =>
+    api.post(`/invoices/${id}/notifications/resend`, { channel }),
 };
 
 export const Returns = {
@@ -313,7 +447,34 @@ export const Returns = {
   setStatus: (id, status) => api.patch(`/returns/${id}/status`, { status }),
   process: (id, inter_state = false) =>
     api.post(`/returns/${id}/process`, undefined, { inter_state }),
+  evidenceLink: (id, api_base) =>
+    api.post(`/returns/${id}/evidence-link`, undefined, api_base ? { api_base } : undefined),
+  evidence: (id) => api.get(`/returns/${id}/evidence`),
   damageTypes: () => api.get('/returns/damage-types'),
+};
+
+export const PublicReturnEvidence = {
+  info: (token) =>
+    request(`/returns/public/evidence/${encodeURIComponent(token)}`, {
+      auth: false,
+      retries: 0,
+    }),
+  upload: (token, file, note) => {
+    const form = new FormData();
+    form.append('file', file);
+    if (note) form.append('note', note);
+    return request(`/returns/public/evidence/${encodeURIComponent(token)}`, {
+      method: 'POST',
+      body: form,
+      auth: false,
+      retries: 0,
+    });
+  },
+};
+
+export const Settings = {
+  invoiceBranding: () => api.get('/settings/invoice-branding'),
+  updateInvoiceBranding: (payload) => api.put('/settings/invoice-branding', payload),
 };
 
 export const Reports = {
@@ -323,5 +484,24 @@ export const Reports = {
   revenue: () => api.get('/reports/revenue'),
   payments: () => api.get('/reports/payments'),
   returns: () => api.get('/reports/returns'),
+  returnSummary: (params) => api.get('/reports/returns/summary', params),
+  returnTrends: (params) => api.get('/reports/returns/trends', params),
+  returnBreakdowns: (params) => api.get('/reports/returns/breakdowns', params),
+  returnTable: (params) => api.get('/reports/returns/table', params),
+  returnInsights: (params) => api.get('/reports/returns/insights', params),
+  returnProductHealth: (params) => api.get('/reports/returns/product-health', params),
+  returnSuppliers: (params) => api.get('/reports/returns/supplier', params),
+  returnCustomers: (params) => api.get('/reports/returns/customer', params),
+  returnEmployees: (params) => api.get('/reports/returns/employee', params),
+  returnInventory: (params) => api.get('/reports/returns/inventory', params),
+  productInsights: (params) => api.get('/reports/products/insights', params),
   paymentsSummary: () => api.get('/payments/summary'),
+  notificationAnalytics: () => api.get('/reports/notifications'),
+};
+
+export const PublicInvoices = {
+  get: (token) =>
+    request(`/public/invoices/${encodeURIComponent(token)}`, {
+      auth: false,
+    }),
 };

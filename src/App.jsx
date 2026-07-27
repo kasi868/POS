@@ -20,6 +20,10 @@ import StaffPage from './pages/StaffPage';
 import DashboardPage from './pages/Dashboard';
 import InvoicesPage from './pages/InvoicesPage';
 import ProductsPage from './pages/ProductsPage';
+import ReturnReportsPage from './pages/ReturnReports';
+import SettingsPage from './pages/SettingsPage';
+import PublicInvoicePage from './pages/PublicInvoicePage';
+import PublicReturnEvidencePage from './pages/PublicReturnEvidencePage';
 
 /** Requires a session; optionally restricts to a set of roles. */
 function Protected({ roles, children }) {
@@ -118,6 +122,8 @@ export default function App() {
           <ConnectionBanner />
           <Routes>
             <Route path="/login" element={<Login />} />
+            <Route path="/invoice/view/:token" element={<PublicInvoicePage />} />
+            <Route path="/return-evidence/:token" element={<PublicReturnEvidencePage />} />
 
             <Route
               path="/billing"
@@ -144,6 +150,14 @@ export default function App() {
               }
             />
             <Route
+              path="/return-reports"
+              element={
+                <Protected roles={[ROLES.BM, ROLES.SM]}>
+                  <ReturnReportsPage />
+                </Protected>
+              }
+            />
+            <Route
               path="/team"
               element={
                 <Protected roles={[ROLES.BM, ROLES.SM]}>
@@ -164,6 +178,14 @@ export default function App() {
               element={
                 <Protected>
                   <ProductsPage />
+                </Protected>
+              }
+            />
+            <Route
+              path="/settings"
+              element={
+                <Protected roles={[ROLES.BM]}>
+                  <SettingsPage />
                 </Protected>
               }
             />

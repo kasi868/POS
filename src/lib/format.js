@@ -51,6 +51,12 @@ export function qty(v) {
   return String(Number(n.toFixed(3)));
 }
 
+export function wholeQty(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return String(v ?? '');
+  return String(Math.round(n));
+}
+
 export function pct(v) {
   const n = Number(v) || 0;
   return `${Number(n.toFixed(2))}%`;
@@ -98,6 +104,8 @@ const METHOD_LABELS = {
   upi: 'UPI',
   card: 'Card',
   wallet: 'Wallet',
+  cheque: 'Cheque',
+  split: 'Split',
 };
 
 export function methodLabel(m) {

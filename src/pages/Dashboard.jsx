@@ -7,9 +7,9 @@ import {
   Users,
 } from 'lucide-react';
 import { useAuth, ROLES, ROLE_LABEL } from '../lib/auth';
-import { Reports, Catalog } from '../lib/api';
+import { Reports } from '../lib/api';
 import { useAsync } from '../lib/useAsync';
-import { rupees, compactRupees, money, stockOnHand, methodLabel } from '../lib/format';
+import { rupees, compactRupees, wholeQty, methodLabel } from '../lib/format';
 import { Page } from '../components/Shell';
 import { storeBranchLabel } from '../config/storeConfig';
 import {
@@ -78,8 +78,8 @@ function BranchManager() {
   const dash = useAsync(() => Reports.bmDashboard(), []);
   const rev = useAsync(() => Reports.revenue(), []);
   const pay = useAsync(() => Reports.paymentsSummary(), []);
-  const low = useAsync(() => Catalog.lowStock(), []);
-  useReportAutoRefresh(dash.reload, rev.reload, pay.reload, low.reload);
+  const products = useAsync(() => Reports.productInsights({ top: 8 }), []);
+  useReportAutoRefresh(dash.reload, rev.reload, pay.reload, products.reload);
 
   if (dash.loading && !dash.data) return <Page title="Branch Dashboard"><Loading /></Page>;
 
@@ -125,7 +125,7 @@ function BranchManager() {
             <PaymentSplit data={pay.data} loading={pay.loading} />
           </div>
           <div className="space-y-3">
-            <LowStock data={low.data} loading={low.loading} />
+            <ProductInsights data={products.data} loading={products.loading} />
           </div>
         </div>
       </div>
@@ -355,38 +355,88 @@ function PaymentSplit({ data, loading }) {
   );
 }
 
-function LowStock({ data, loading }) {
+function ProductInsights({ data, loading }) {
   if (loading && !data) return <Panel className="p-6"><Loading /></Panel>;
-  const rows = data ?? [];
+  const lowStock = data?.low_stock ?? [];
+  const bestSellers = data?.best_sellers ?? [];
 
   return (
     <Panel className="p-5">
-      <div className="flex items-center gap-3">
-        <span className="text-[10.5px] font-semibold tracking-[0.12em] text-mute">LOW STOCK</span>
-        {rows.length > 0 && <Pill tone="danger">{rows.length} ALERTS</Pill>}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <span className="text-[10.5px] font-semibold tracking-[0.12em] text-mute">PRODUCT INTELLIGENCE</span>
+          <p className="mt-1 text-[12px] text-dim">Stock alerts and fast-moving products</p>
+        </div>
+        {lowStock.length > 0 && <Pill tone="danger">{lowStock.length} ALERTS</Pill>}
       </div>
 
-      {!rows.length ? (
-        <p className="mt-6 text-center text-[12px] text-ok">All products above reorder level.</p>
-      ) : (
-        <div className="mt-4 space-y-3">
-          {rows.slice(0, 5).map((p) => (
-            <div key={p.id} className="flex items-center gap-3">
-              <span className="h-2 w-2 shrink-0 rounded-full bg-danger" />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[12.5px] font-medium text-bone">{p.name}</p>
-                <p className="font-mono text-[10px] text-mute">{p.sku}</p>
-              </div>
-              <div className="text-right">
-                <p className="font-mono text-[15px] font-bold text-danger">{stockOnHand(p)}</p>
-                <p className="font-mono text-[9.5px] text-mute">
-                  reorder {money(p.reorder_level).replace('.00', '')}
-                </p>
-              </div>
+      <div className="mt-5 space-y-6">
+        <section>
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="text-[12px] font-semibold text-bone">Low Stock Products</h3>
+            <span className="font-mono text-[10px] text-mute">stock &lt; 5</span>
+          </div>
+          {!lowStock.length ? (
+            <p className="mt-4 rounded-card border border-hairsoft bg-raised px-4 py-3 text-center text-[12px] text-ok">
+              No low-stock products right now.
+            </p>
+          ) : (
+            <div className="mt-3 space-y-2.5">
+              {lowStock.map((p) => (
+                <div key={p.product_id} className="rounded-card border border-hairsoft bg-raised px-3 py-3">
+                  <div className="flex items-center gap-3">
+                    <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${p.status === 'out_of_stock' ? 'bg-danger' : 'bg-amber'}`} />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[12.5px] font-semibold text-bone">{p.name}</p>
+                      <p className="truncate font-mono text-[10px] text-mute">{p.sku || p.barcode || 'NO CODE'}</p>
+                    </div>
+                    <div className="text-right">
+                      <p className={`font-mono text-[17px] font-bold ${p.status === 'out_of_stock' ? 'text-danger' : 'text-amber'}`}>
+                        {wholeQty(p.stock)}
+                      </p>
+                      <p className="text-[9.5px] font-semibold uppercase tracking-[0.08em] text-mute">
+                        {p.status === 'out_of_stock' ? 'out' : 'low'}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-      )}
+          )}
+        </section>
+
+        <section>
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="text-[12px] font-semibold text-bone">Best Selling Products</h3>
+            <span className="font-mono text-[10px] text-mute">last 90 days</span>
+          </div>
+          {!bestSellers.length ? (
+            <p className="mt-4 rounded-card border border-hairsoft bg-raised px-4 py-3 text-center text-[12px] text-mute">
+              Best sellers appear after invoices are completed.
+            </p>
+          ) : (
+            <div className="mt-3 max-h-[292px] space-y-2.5 overflow-y-auto pr-1">
+              {bestSellers.map((p, index) => (
+                <div key={p.product_id} className="flex items-center gap-3 rounded-card border border-hairsoft bg-raised px-3 py-3">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-amber/15 font-mono text-[11px] font-bold text-amber">
+                    {index + 1}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[12.5px] font-semibold text-bone">{p.name}</p>
+                    <p className="truncate font-mono text-[10px] text-mute">
+                      {wholeQty(p.quantity_sold)} sold · {p.invoices} bills
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="font-mono text-[12px] font-semibold text-bone">{rupees(p.revenue)}</p>
+                    <p className="font-mono text-[9.5px] text-mute">stock {wholeQty(p.stock)}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
     </Panel>
   );
 }
@@ -395,7 +445,8 @@ function LowStock({ data, loading }) {
 function SalesManager() {
   const dash = useAsync(() => Reports.smDashboard(), []);
   const rev = useAsync(() => Reports.revenue(), []);
-  useReportAutoRefresh(dash.reload, rev.reload);
+  const products = useAsync(() => Reports.productInsights({ top: 8 }), []);
+  useReportAutoRefresh(dash.reload, rev.reload, products.reload);
 
   if (dash.loading && !dash.data) return <Page title="Team Dashboard"><Loading /></Page>;
   const d = dash.data;
@@ -430,8 +481,11 @@ function SalesManager() {
         </>
       )}
 
-      <div className="mt-6 space-y-3">
-        <RevenueByStaff data={rev.data} loading={rev.loading} error={rev.error} onRetry={rev.reload} />
+      <div className="mt-6 grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_420px]">
+        <div className="min-w-0 space-y-3">
+          <RevenueByStaff data={rev.data} loading={rev.loading} error={rev.error} onRetry={rev.reload} />
+        </div>
+        <ProductInsights data={products.data} loading={products.loading} />
       </div>
     </Page>
   );

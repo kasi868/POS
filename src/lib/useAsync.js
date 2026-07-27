@@ -109,3 +109,16 @@ export function useDebounced(value, ms = 300) {
   }, [value, ms]);
   return v;
 }
+
+export function useInvalidateOn(domains, reload) {
+  useEffect(() => {
+    const handler = (event) => {
+      const changed = event?.detail?.domains || [];
+      if (!domains?.length || changed.some((domain) => domains.includes(domain))) {
+        reload?.().catch(() => {});
+      }
+    };
+    window.addEventListener('pos:data-changed', handler);
+    return () => window.removeEventListener('pos:data-changed', handler);
+  }, [domains, reload]);
+}

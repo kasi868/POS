@@ -9,6 +9,13 @@ export function storeFromApi(settings) {
   };
 }
 
+export function storeFromBranding(branding) {
+  return {
+    ...STORE_CONFIG,
+    name: branding?.company_name || STORE_CONFIG.name,
+  };
+}
+
 export function storeBranchLabel(store = STORE_CONFIG) {
   return compactLabel([store.branch, store.register]);
 }

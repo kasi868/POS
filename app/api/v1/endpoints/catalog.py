@@ -22,7 +22,7 @@ from app.repositories.repos import (
     ProductRepository,
     SupplierRepository,
 )
-from app.models.catalog import InventoryLedger
+from app.models.catalog import InventoryLedger, ProductDiscount
 from app.schemas.common import Message
 from app.services.idempotency import begin_idempotent_request, complete_idempotent_request
 from app.services.common import retry_on_deadlock
@@ -45,7 +45,12 @@ from app.schemas.masters import (
     SupplierOut,
     SupplierUpdate,
 )
-from app.utils.helpers import line_total
+from app.utils.helpers import discount_pct_for_price, line_total
+from shared_domain.inventory import (
+    InventoryMovement,
+    InventoryMovementService,
+    InventoryMovementType,
+)
 
 router = APIRouter(tags=["catalog"])
 
@@ -53,6 +58,41 @@ BM = require_roles(Role.BRANCH_MANAGER)
 BM_SM = require_roles(Role.BRANCH_MANAGER, Role.SALES_MANAGER)
 BM_SM_SP = require_roles(Role.BRANCH_MANAGER, Role.SALES_MANAGER, Role.SALES_PERSON)
 logger = logging.getLogger("pos_api.inventory")
+
+
+def validate_discount_payload(payload: DiscountCreate) -> str:
+    discount_type = (payload.discount_type or "").strip().lower()
+    if discount_type not in {"percentage", "fixed"}:
+        raise ConflictError("Discount type must be percentage or fixed", code="INVALID_DISCOUNT")
+    if payload.discount_value <= 0:
+        raise ConflictError("Discount value must be greater than 0", code="INVALID_DISCOUNT")
+    if discount_type == "percentage" and payload.discount_value > 100:
+        raise ConflictError("Percentage discount cannot exceed 100", code="INVALID_DISCOUNT")
+    if payload.start_date is None or payload.end_date is None:
+        raise ConflictError("Start date and end date are required", code="INVALID_DISCOUNT")
+    if payload.end_date < payload.start_date:
+        raise ConflictError("End date must be on or after start date", code="INVALID_DISCOUNT")
+    return discount_type
+
+
+async def ensure_no_overlapping_discount(
+    db: AsyncSession,
+    *,
+    product_id: int,
+    start_date: date,
+    end_date: date,
+) -> None:
+    stmt = select(ProductDiscount).where(
+        ProductDiscount.product_id == product_id,
+        ProductDiscount.is_active.is_(True),
+        ProductDiscount.start_date <= end_date,
+        ProductDiscount.end_date >= start_date,
+    )
+    if (await db.execute(stmt)).scalars().first():
+        raise ConflictError(
+            "Another active discount already overlaps this date range for this product",
+            code="DISCOUNT_OVERLAP",
+        )
 
 
 # ------------------------------ Categories ------------------------------
@@ -137,7 +177,7 @@ async def scan_product(
     db: AsyncSession = Depends(get_db),
     user=Depends(require_roles(Role.SALES_PERSON)),
 ):
-    product = await ProductRepository(db).get_by_barcode(
+    product = await ProductRepository(db).get_by_scan_code(
         barcode,
         business_profile_id=None if settings.POS_GLOBAL_PRODUCT_CATALOG else user.business_profile_id,
     )
@@ -145,11 +185,15 @@ async def scan_product(
         raise NotFoundError(f"No product for barcode {barcode}")
     current_stock = await ProductRepository(db).stock_on_hand(product.id)
     if current_stock < quantity:
-        raise NotFoundError("Insufficient stock for this product")
+        raise ConflictError("Insufficient stock for this product", code="INSUFFICIENT_STOCK")
     disc = await ProductDiscountRepository(db).active_for_product(
-        product.id, float(quantity), date.today()
+        product.id, quantity, date.today(), Decimal(str(product.sell_price))
     )
-    disc_pct = Decimal(str(disc.discount_value)) if disc and disc.discount_type == "percentage" else Decimal("0")
+    disc_pct = (
+        discount_pct_for_price(disc.discount_type, disc.discount_value, Decimal(str(product.sell_price)))
+        if disc
+        else Decimal("0")
+    )
     return ScanResult(
         product_id=product.id,
         product_name=product.name,
@@ -199,8 +243,17 @@ async def add_discount(pid: int, payload: DiscountCreate, db: AsyncSession = Dep
     product = await ProductRepository(db).get(pid)
     if not product or product.business_profile_id != user.business_profile_id:
         raise NotFoundError("Product not found")
+    discount_type = validate_discount_payload(payload)
+    await ensure_no_overlapping_discount(
+        db,
+        product_id=pid,
+        start_date=payload.start_date,
+        end_date=payload.end_date,
+    )
+    data = payload.model_dump()
+    data["discount_type"] = discount_type
     return await ProductDiscountRepository(db).create(
-        product_id=pid, business_profile_id=user.business_profile_id, **payload.model_dump()
+        product_id=pid, business_profile_id=user.business_profile_id, **data
     )
 
 
@@ -246,21 +299,45 @@ async def adjust_stock(
         raise ConflictError("Duplicate stock adjustment")
     if payload.transaction_type == "purchase" or payload.quantity_change > 0:
         product.qty_bought = Decimal(str(product.qty_bought)) + payload.quantity_change
-    product.stock_cached = Decimal(str(product.stock_cached or 0)) + payload.quantity_change
+    old_stock = Decimal(str(product.stock_cached or 0))
+    movement_result = InventoryMovementService().apply(
+        InventoryMovement(
+            movement_type=(
+                InventoryMovementType.PURCHASE
+                if payload.quantity_change > 0
+                else InventoryMovementType.ADJUSTMENT
+            ),
+            product_id=product.id,
+            quantity=payload.quantity_change,
+            business_profile_id=user.business_profile_id,
+            outlet_id=user.outlet_id,
+            reason=payload.transaction_type,
+            reference_type="adjustment",
+            reference_id=str(product.id),
+            idempotency_key=idempotency_key,
+            user_id=str(user.id),
+            source="POS",
+        ),
+        current_stock=old_stock,
+    )
+    product.stock_cached = movement_result.new_stock
     if Decimal(str(product.stock_cached)) < 0:
         raise ConflictError("Insufficient stock for this adjustment")
     db.add(
         InventoryLedger(
             product_id=product.id,
-            business_profile_id=user.business_profile_id,
-            outlet_id=user.outlet_id,
-            type="PURCHASE" if payload.quantity_change > 0 else "ADJUSTMENT",
-            quantity=payload.quantity_change,
-            idempotency_key=idempotency_key,
-            user_id=str(user.id),
-            source="POS",
-            reference_type="adjustment",
-            reference_id=str(product.id),
+            business_profile_id=movement_result.ledger_entry.business_profile_id,
+            outlet_id=movement_result.ledger_entry.outlet_id,
+            type=movement_result.ledger_entry.ledger_type,
+            quantity=movement_result.ledger_entry.quantity_delta,
+            old_stock=movement_result.ledger_entry.old_stock,
+            new_stock=movement_result.ledger_entry.new_stock,
+            idempotency_key=movement_result.ledger_entry.idempotency_key,
+            user_id=movement_result.ledger_entry.user_id,
+            source=movement_result.ledger_entry.source,
+            reason=movement_result.ledger_entry.reason,
+            reference_type=movement_result.ledger_entry.reference_type,
+            reference_id=movement_result.ledger_entry.reference_id,
         )
     )
     logger.info(

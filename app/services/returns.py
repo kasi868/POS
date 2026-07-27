@@ -16,9 +16,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import CurrentUser
 from app.core.exceptions import BusinessRuleError, NotFoundError
-from app.models.catalog import DamagedInventory
+from app.models.catalog import DamagedInventory, InventoryLedger
 from app.models.org import Staff
-from app.models.sales import InvoiceItem, Payment, Return, ReturnItem
+from app.models.sales import CashDrawerEvent, Customer, InvoiceItem, Payment, Return, ReturnItem
 from app.repositories.repos import (
     InvoiceRepository,
     ProductQuantityRepository,
@@ -29,7 +29,19 @@ from app.repositories.repos import (
 )
 from app.schemas.transactions import ReturnCreate
 from app.services.common import AuditService, NumberService
+from app.services.return_evidence import ReturnEvidenceService
 from app.utils.helpers import gen_number, money, split_gst
+from shared_domain.finance import (
+    PaymentRequest as DomainPaymentRequest,
+    PaymentService as DomainPaymentService,
+)
+from shared_domain.inventory import (
+    InventoryDisposition,
+    InventoryMovement,
+    InventoryMovementService as DomainInventoryMovementService,
+    InventoryMovementType,
+)
+from shared_domain.returns import ReturnService as DomainReturnService
 
 VALID_TRANSITIONS = {
     "submitted": {"verified", "rejected"},
@@ -53,6 +65,10 @@ class ReturnService:
         self.stock = ProductQuantityRepository(db)
         self.numbers = NumberService(db)
         self.audit = AuditService(db, user.business_profile_id)
+        self.evidence = ReturnEvidenceService(db)
+        self.return_rules = DomainReturnService()
+        self.inventory_rules = DomainInventoryMovementService()
+        self.payment_rules = DomainPaymentService()
 
     async def submit(self, payload: ReturnCreate) -> Return:
         original = await self.invoices.get_visible(
@@ -83,6 +99,7 @@ class ReturnService:
             reason=payload.reason,
             resolution=payload.resolution,
             refund_method=payload.refund_method,
+            refund_status="pending",
             status="submitted",
             remarks=payload.remarks,
         )
@@ -92,14 +109,12 @@ class ReturnService:
             source_line = invoice_items[id(line)]
             sold_quantity = Decimal(str(source_line.quantity))
             return_quantity = Decimal(str(line.quantity))
-            per_unit_discount = (
-                Decimal(str(source_line.discount_amount or 0)) / sold_quantity
-                if sold_quantity > 0
-                else Decimal("0")
+            discount, refund = self.return_rules.line_refund(
+                unit_price=Decimal(str(source_line.unit_price)),
+                return_quantity=return_quantity,
+                sold_quantity=sold_quantity,
+                invoice_line_discount=Decimal(str(source_line.discount_amount or 0)),
             )
-            gross = Decimal(str(source_line.unit_price)) * return_quantity
-            discount = money(per_unit_discount * return_quantity)
-            refund = money(gross - discount)
             total_refund += refund
             self.db.add(
                 ReturnItem(
@@ -190,12 +205,23 @@ class ReturnService:
 
     async def set_status(self, return_id: int, new_status: str) -> Return:
         ret = await self._get_visible_return(return_id, for_update=True)
+        if ret.status == "completed" and new_status in {
+            "approved",
+            "reversal_generated",
+            "completed",
+        }:
+            return ret
         allowed = VALID_TRANSITIONS.get(ret.status, set())
         if new_status not in allowed:
             raise BusinessRuleError(
                 f"Cannot move return from '{ret.status}' to '{new_status}'"
             )
+        self.return_rules.assert_transition(ret.status, new_status)
+        if new_status == "approved":
+            await self._assert_evidence_ready(ret)
         ret.status = new_status
+        if new_status == "approved":
+            ret.refund_status = "initiated"
         await self.db.flush()
         await self.audit.log("status", "return", ret.id, {"status": new_status})
         await self.db.refresh(ret)
@@ -207,10 +233,13 @@ class ReturnService:
     async def process(self, return_id: int, inter_state: bool = False) -> Return:
         """Run the full auto-sequence. Requires status 'approved'."""
         ret = await self._get_visible_return(return_id, for_update=True)
+        if ret.status == "completed" and ret.reversal_invoice_id:
+            return ret
         if ret.status != "approved":
             raise BusinessRuleError("Return must be 'approved' before processing")
         if ret.reversal_invoice_id:
             raise BusinessRuleError("Reversal already generated")
+        await self._assert_evidence_ready(ret)
 
         original = await self.invoices.get_visible(
             ret.original_invoice_id,
@@ -250,12 +279,9 @@ class ReturnService:
         )
         ret.reversal_invoice_id = reversal.id
 
-        # 2. Move stock to Damaged Inventory -------------------------------
-        # NOTE: qty_sold is deliberately NOT decremented. It records lifetime
-        # units sold and drives the best-sellers report; the sale genuinely
-        # happened. The refund is already reflected by the reversal invoice,
-        # so reducing qty_sold here would double-count the return. The unit
-        # comes back into the building as damaged stock, never as sellable.
+        ret.refund_status = "processing"
+
+        # 2. Route returned inventory by reason ----------------------------
         for i in ret.items:
             product = await self.products.get_for_update(i.product_id)
             if product and product.business_profile_id != self.user.business_profile_id:
@@ -281,38 +307,56 @@ class ReturnService:
                 )
             )
             if product:
-                product.returned_damaged_qty = Decimal(
-                    str(product.returned_damaged_qty)
-                ) + Decimal(str(i.quantity))
-                self.db.add(
-                    DamagedInventory(
-                        business_profile_id=self.user.business_profile_id,
-                        product_id=product.id,
-                        outlet_id=ret.outlet_id,
-                        return_id=ret.id,
-                        return_item_id=i.id,
-                        quantity=i.quantity,
-                        damage_type=i.damage_type,
-                        disposition="quarantined",
-                        recorded_by=self.user.id,
-                    )
-                )
+                await self._apply_return_inventory(ret, i, product)
 
         # 3. Refund payment (money out) ------------------------------------
         refund_total = money(taxable + cgst + sgst + igst)
         if ret.resolution == "refund":
+            refund_payment = self.payment_rules.record_refund(
+                DomainPaymentRequest(
+                    amount=refund_total,
+                    method=ret.refund_method or "cash",
+                ),
+                max_refundable=refund_total,
+            )
             self.db.add(
                 Payment(
                     business_profile_id=self.user.business_profile_id,
                     invoice_id=reversal.id,
                     outlet_id=ret.outlet_id,
                     staff_id=ret.staff_id,
-                    method=ret.refund_method or "cash",
-                    amount=refund_total,
-                    direction="out",
+                    method=refund_payment.method,
+                    amount=refund_payment.amount,
+                    direction=refund_payment.direction,
                 )
             )
+            if refund_payment.method == "cash":
+                self.db.add(
+                    CashDrawerEvent(
+                        business_profile_id=self.user.business_profile_id,
+                        outlet_id=ret.outlet_id,
+                        staff_id=self.user.id,
+                        shift_id=None,
+                        terminal_id=None,
+                        event_type="refund_cash_out",
+                        amount=refund_payment.amount,
+                        reason=f"Return {ret.return_number}",
+                        metadata_json={
+                            "return_id": ret.id,
+                            "reversal_invoice_id": reversal.id,
+                        },
+                    )
+                )
         ret.refund_amount = refund_total
+        ret.refund_status = "completed"
+
+        if ret.customer_id:
+            customer = await self.db.get(Customer, ret.customer_id)
+            if customer:
+                customer.total_spent = max(
+                    Decimal("0"),
+                    Decimal(str(customer.total_spent or 0)) - refund_total,
+                )
 
         # 4. Advance lifecycle ---------------------------------------------
         ret.status = "completed"
@@ -323,6 +367,102 @@ class ReturnService:
         )
         await self.db.refresh(ret)
         return ret
+
+    async def _assert_evidence_ready(self, ret: Return) -> None:
+        if not ret.evidence_required:
+            return
+        if ret.evidence_count:
+            return
+        has_evidence = await self.evidence.has_evidence(
+            ret.id,
+            business_profile_id=self.user.business_profile_id,
+        )
+        if not has_evidence:
+            raise BusinessRuleError(
+                "Photo evidence is required before approving or processing this return"
+            )
+
+    async def _apply_return_inventory(self, ret: Return, item: ReturnItem, product) -> None:
+        quantity = Decimal(str(item.quantity))
+        reason = self.return_rules.normalize_reason(item.damage_type or ret.reason)
+        planned_disposition = self.return_rules.inventory_disposition(reason)
+        disposition_label = (
+            "sellable"
+            if planned_disposition == InventoryDisposition.AVAILABLE
+            else planned_disposition.value
+        )
+        old_stock = Decimal(str(product.stock_cached or 0))
+        movement_result = self.inventory_rules.apply(
+            InventoryMovement(
+                movement_type=InventoryMovementType.RETURN,
+                product_id=product.id,
+                quantity=quantity,
+                business_profile_id=self.user.business_profile_id,
+                outlet_id=ret.outlet_id,
+                reason=reason,
+                reference_type="return",
+                reference_id=str(ret.id),
+                idempotency_key=f"POS:RETURN:{ret.id}:{item.id}:{product.id}:{disposition_label}",
+                user_id=str(self.user.id),
+                source="POS",
+            ),
+            current_stock=old_stock,
+        )
+        disposition = disposition_label
+
+        for field, delta in movement_result.statistic_deltas.items():
+            if hasattr(product, field):
+                setattr(product, field, Decimal(str(getattr(product, field) or 0)) + delta)
+        product.stock_cached = movement_result.new_stock
+
+        new_stock = Decimal(str(product.stock_cached or 0))
+        idempotency_key = movement_result.ledger_entry.idempotency_key
+        existing = await self.db.execute(
+            select(InventoryLedger).where(InventoryLedger.idempotency_key == idempotency_key)
+        )
+        if not existing.scalar_one_or_none():
+            self.db.add(
+                InventoryLedger(
+                    product_id=product.id,
+                    business_profile_id=movement_result.ledger_entry.business_profile_id,
+                    outlet_id=movement_result.ledger_entry.outlet_id,
+                    type=movement_result.ledger_entry.ledger_type,
+                    quantity=movement_result.ledger_entry.quantity_delta,
+                    old_stock=movement_result.ledger_entry.old_stock,
+                    new_stock=movement_result.ledger_entry.new_stock,
+                    idempotency_key=movement_result.ledger_entry.idempotency_key,
+                    user_id=movement_result.ledger_entry.user_id,
+                    source=movement_result.ledger_entry.source,
+                    reason=movement_result.ledger_entry.reason,
+                    reference_type=movement_result.ledger_entry.reference_type,
+                    reference_id=movement_result.ledger_entry.reference_id,
+                )
+            )
+
+        await self.stock.create(
+            product_id=product.id,
+            business_profile_id=self.user.business_profile_id,
+            transaction_type=f"return_{disposition}",
+            quantity_change=movement_result.stock_delta,
+            remaining_quantity=new_stock,
+            reference_order_id=None,
+            note=f"Return {ret.return_number}: {reason}",
+        )
+
+        if movement_result.disposition != InventoryDisposition.AVAILABLE:
+            self.db.add(
+                DamagedInventory(
+                    business_profile_id=self.user.business_profile_id,
+                    product_id=product.id,
+                    outlet_id=ret.outlet_id,
+                    return_id=ret.id,
+                    return_item_id=item.id,
+                    quantity=item.quantity,
+                    damage_type=reason,
+                    disposition=disposition,
+                    recorded_by=self.user.id,
+                )
+            )
 
     async def _get_visible_return(self, return_id: int, for_update: bool = False) -> Return:
         if for_update:

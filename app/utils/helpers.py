@@ -1,12 +1,12 @@
 """Pure helper functions — document numbering and GST math."""
 from datetime import datetime, timezone
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
+
+from shared_domain.finance.money import money
+from shared_domain.tax.gst import split_gst as shared_split_gst
+
 
 TWO = Decimal("0.01")
-
-
-def money(value: Decimal | float | int) -> Decimal:
-    return Decimal(str(value)).quantize(TWO, rounding=ROUND_HALF_UP)
 
 
 def gen_number(prefix: str, seq: int) -> str:
@@ -21,13 +21,20 @@ def line_total(rate: Decimal, qty: Decimal, discount_pct: Decimal) -> Decimal:
     return money(gross - disc)
 
 
+def discount_pct_for_price(discount_type: str | None, discount_value: Decimal, unit_price: Decimal) -> Decimal:
+    """Convert a product discount into the percentage shape used by POS lines."""
+    value = Decimal(str(discount_value or 0))
+    price = Decimal(str(unit_price or 0))
+    if value <= 0 or price <= 0:
+        return Decimal("0")
+    if (discount_type or "").strip().lower() == "percentage":
+        return min(value, Decimal("100")).quantize(TWO)
+    return min((value / price) * Decimal("100"), Decimal("100")).quantize(TWO)
+
+
 def split_gst(taxable: Decimal, gst_rate: Decimal, inter_state: bool) -> dict:
     """Return cgst/sgst/igst for a taxable value.
 
     Intra-state splits GST into equal CGST + SGST; inter-state uses IGST.
     """
-    tax = money(Decimal(str(taxable)) * Decimal(str(gst_rate)) / Decimal("100"))
-    if inter_state:
-        return {"cgst": money(0), "sgst": money(0), "igst": tax}
-    half = money(tax / 2)
-    return {"cgst": half, "sgst": money(tax - half), "igst": money(0)}
+    return shared_split_gst(taxable, gst_rate, inter_state)

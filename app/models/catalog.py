@@ -80,6 +80,10 @@ class Product(Base, TimestampMixin):
     # Units damaged while still in the shop's sellable stock (breakage,
     # expiry on shelf). These were never sold, so they reduce sellable stock.
     damaged_qty: Mapped[float] = mapped_column(Numeric(12, 3), nullable=False, default=0)
+    expired_qty: Mapped[float] = mapped_column(Numeric(12, 3), nullable=False, default=0)
+    quarantine_qty: Mapped[float] = mapped_column(Numeric(12, 3), nullable=False, default=0)
+    reserved_qty: Mapped[float] = mapped_column(Numeric(12, 3), nullable=False, default=0)
+    qty_returned: Mapped[float] = mapped_column(Numeric(12, 3), nullable=False, default=0)
     # Units a customer returned damaged. These already left sellable stock via
     # qty_sold, so they must NOT be subtracted again -- they are tracked only
     # for damage/inventory-loss reporting.
@@ -104,7 +108,21 @@ class Product(Base, TimestampMixin):
 
 class InventoryLedger(Base, TimestampMixin):
     __tablename__ = "inventory_ledger"
-    TYPES = ("PURCHASE", "SALE", "RETURN", "DAMAGE", "ADJUSTMENT")
+    TYPES = (
+        "PURCHASE",
+        "SALE",
+        "RETURN",
+        "DAMAGE",
+        "EXPIRED",
+        "QUARANTINE",
+        "ADJUSTMENT",
+        "SUPPLIER_RETURN",
+        "SUPPLIER_REPLACEMENT",
+        "SUPPLIER_REJECT",
+        "SUPPLIER_CREDIT",
+        "SCRAP",
+        "REPAIR",
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     product_id: Mapped[int] = mapped_column(
@@ -126,9 +144,12 @@ class InventoryLedger(Base, TimestampMixin):
         index=True,
     )
     quantity: Mapped[float] = mapped_column(Numeric(12, 3), nullable=False)
+    old_stock: Mapped[Optional[float]] = mapped_column(Numeric(14, 3))
+    new_stock: Mapped[Optional[float]] = mapped_column(Numeric(14, 3))
     idempotency_key: Mapped[Optional[str]] = mapped_column(Text, unique=True)
     user_id: Mapped[Optional[str]] = mapped_column(String(80), index=True)
     source: Mapped[Optional[str]] = mapped_column(String(40), index=True)
+    reason: Mapped[Optional[str]] = mapped_column(String(80), index=True)
     reference_type: Mapped[Optional[str]] = mapped_column(String(40), index=True)
     reference_id: Mapped[Optional[str]] = mapped_column(String(80), index=True)
 

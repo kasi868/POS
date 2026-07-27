@@ -3,10 +3,12 @@ import asyncio
 from logging.config import fileConfig
 
 from sqlalchemy import pool
+from sqlalchemy import inspect, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from alembic import context
+from alembic.script import ScriptDirectory
 
 from app.core.config import settings
 from app.db.session import Base
@@ -22,6 +24,28 @@ target_metadata = Base.metadata
 
 
 def do_run_migrations(connection: Connection) -> None:
+    existing_tables = set(inspect(connection).get_table_names())
+    application_tables = existing_tables - {"alembic_version", "schema_migrations"}
+    if not application_tables:
+        # A new deployment needs the current schema, not a replay of historical
+        # revisions whose baseline imports current ORM metadata. Replaying those
+        # revisions would attempt to create the same tables twice.
+        Base.metadata.create_all(bind=connection, checkfirst=True)
+        head = ScriptDirectory.from_config(config).get_current_head()
+        connection.execute(
+            text(
+                "CREATE TABLE IF NOT EXISTS alembic_version "
+                "(version_num VARCHAR(128) NOT NULL PRIMARY KEY)"
+            )
+        )
+        connection.execute(text("DELETE FROM alembic_version"))
+        connection.execute(
+            text("INSERT INTO alembic_version (version_num) VALUES (:head)"),
+            {"head": head},
+        )
+        connection.commit()
+        print(f"Initialized clean database at Alembic revision {head}")
+        return
     context.configure(connection=connection, target_metadata=target_metadata, compare_type=True)
     with context.begin_transaction():
         context.run_migrations()

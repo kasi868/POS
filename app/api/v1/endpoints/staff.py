@@ -12,6 +12,7 @@ from app.schemas.common import Message
 from app.schemas.masters import (
     StaffCreate,
     StaffOut,
+    StaffPasswordReset,
     StaffReport,
     StaffStatusUpdate,
     StaffUpdate,
@@ -73,11 +74,11 @@ async def set_status(
 @router.post("/{staff_id}/reset-password", response_model=Message)
 async def reset_password(
     staff_id: int,
-    new_password: str,
+    payload: StaffPasswordReset,
     user: CurrentUser = Depends(require_roles(Role.BRANCH_MANAGER, Role.SALES_MANAGER)),
     db: AsyncSession = Depends(get_db),
 ):
-    await StaffService(db, user).reset_password(staff_id, new_password)
+    await StaffService(db, user).reset_password(staff_id, payload.new_password)
     return Message(detail="Password reset")
 
 

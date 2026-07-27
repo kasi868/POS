@@ -98,6 +98,18 @@ Key operational variables:
 - `LOG_FILE`
 - `LOG_SQL`
 
+For production SMS receipts, set these on the deployed `pos-backend` service:
+
+- `SMS_ENABLED=true`
+- `TWILIO_ACCOUNT_SID`
+- `TWILIO_AUTH_TOKEN`
+- `TWILIO_PHONE_NUMBER`
+- `NOTIFICATION_WORKER_ENABLED=true`
+
+If `SMS_ENABLED` is missing or false, checkout will intentionally mark SMS as
+`skipped`. If Twilio credentials are missing, production compose now fails fast
+instead of silently disabling receipt messages.
+
 ## Error Format
 
 Application, validation, HTTP, and unhandled errors use the same response shape:

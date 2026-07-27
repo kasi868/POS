@@ -1,12 +1,12 @@
 """Entity-specific repositories with custom query methods."""
 import json
 import re
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Optional, Sequence
 from urllib.parse import urlparse
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -90,7 +90,13 @@ class ProductRepository(BaseRepository[Product]):
         barcode: str,
         business_profile_id: int | None = None,
     ) -> Optional[Product]:
-        return await self.get_by_scan_code(barcode, business_profile_id)
+        code = (barcode or "").strip()
+        if not code:
+            return None
+        stmt = select(Product).where(Product.barcode == code)
+        if business_profile_id is not None:
+            stmt = stmt.where(Product.business_profile_id == business_profile_id)
+        return (await self.db.execute(stmt.limit(1))).scalar_one_or_none()
 
     async def get_by_scan_code(
         self,
@@ -101,6 +107,15 @@ class ProductRepository(BaseRepository[Product]):
         if not code:
             return None
 
+        stmt = select(Product).where(
+            or_(Product.barcode == code, Product.sku == code)
+        )
+        if business_profile_id is not None:
+            stmt = stmt.where(Product.business_profile_id == business_profile_id)
+        product = (await self.db.execute(stmt.limit(1))).scalar_one_or_none()
+        if product:
+            return product
+
         product_id = self._product_id_from_scan(code)
         if product_id is not None:
             product = await self.get(product_id)
@@ -109,14 +124,7 @@ class ProductRepository(BaseRepository[Product]):
                 or product.business_profile_id == business_profile_id
             ):
                 return product
-            return None
-
-        stmt = select(Product).where(
-            or_(Product.barcode == code, Product.sku == code)
-        )
-        if business_profile_id is not None:
-            stmt = stmt.where(Product.business_profile_id == business_profile_id)
-        return (await self.db.execute(stmt.limit(1))).scalar_one_or_none()
+        return None
 
     @staticmethod
     def _product_id_from_scan(scan_code: str) -> int | None:
@@ -152,6 +160,22 @@ class ProductRepository(BaseRepository[Product]):
     async def get_for_update(self, product_id: int) -> Optional[Product]:
         stmt = select(Product).where(Product.id == product_id).with_for_update()
         return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def get_many(self, product_ids: Sequence[int]) -> dict[int, Product]:
+        ids = list({int(pid) for pid in product_ids})
+        if not ids:
+            return {}
+        stmt = select(Product).where(Product.id.in_(ids))
+        products = (await self.db.execute(stmt)).scalars().all()
+        return {product.id: product for product in products}
+
+    async def get_many_for_update(self, product_ids: Sequence[int]) -> dict[int, Product]:
+        ids = sorted({int(pid) for pid in product_ids})
+        if not ids:
+            return {}
+        stmt = select(Product).where(Product.id.in_(ids)).order_by(Product.id).with_for_update()
+        products = (await self.db.execute(stmt)).scalars().all()
+        return {product.id: product for product in products}
 
     async def stock_on_hand(self, product_id: int, outlet_id: int | None = None) -> Decimal:
         stmt = select(Product.stock_cached).where(Product.id == product_id)
@@ -214,24 +238,101 @@ class ProductDiscountRepository(BaseRepository[ProductDiscount]):
     def __init__(self, db: AsyncSession):
         super().__init__(ProductDiscount, db)
 
+    @staticmethod
+    def _discount_savings(discount: ProductDiscount, qty: Decimal, unit_price: Decimal) -> Decimal:
+        gross = qty * unit_price
+        if gross <= 0:
+            return Decimal("0")
+        value = Decimal(str(discount.discount_value or 0))
+        if (discount.discount_type or "").strip().lower() == "percentage":
+            return max(Decimal("0"), (gross * value) / Decimal("100"))
+        return min(gross, qty * value)
+
+    @staticmethod
+    def _is_eligible(discount: ProductDiscount, qty: Decimal, on: date) -> bool:
+        if not discount.is_active:
+            return False
+        if Decimal(str(discount.min_quantity)) > qty:
+            return False
+        if discount.start_date is not None and discount.start_date > on:
+            return False
+        if discount.end_date is not None and discount.end_date < on:
+            return False
+        return True
+
     async def active_for_product(
-        self, product_id: int, qty: float, on: date
+        self, product_id: int, qty: Decimal | float, on: date, unit_price: Decimal | None = None
     ) -> Optional[ProductDiscount]:
         stmt = (
             select(ProductDiscount)
             .where(
                 ProductDiscount.product_id == product_id,
                 ProductDiscount.is_active.is_(True),
-                ProductDiscount.min_quantity <= qty,
             )
-            .order_by(ProductDiscount.discount_value.desc())
+            .order_by(ProductDiscount.start_date.desc(), ProductDiscount.created_at.desc(), ProductDiscount.id.desc())
         )
-        for d in (await self.db.execute(stmt)).scalars().all():
-            if (d.start_date is None or d.start_date <= on) and (
-                d.end_date is None or d.end_date >= on
-            ):
-                return d
-        return None
+        normalized_qty = Decimal(str(qty))
+        price = Decimal(str(unit_price or 0))
+        eligible = [
+            discount
+            for discount in (await self.db.execute(stmt)).scalars().all()
+            if self._is_eligible(discount, normalized_qty, on)
+        ]
+        if not eligible:
+            return None
+        if price <= 0:
+            return eligible[0]
+        return sorted(
+            eligible,
+            key=lambda discount: (
+                self._discount_savings(discount, normalized_qty, price),
+                discount.start_date or date.min,
+                discount.created_at or datetime.min,
+                discount.id or 0,
+            ),
+            reverse=True,
+        )[0]
+
+    async def active_for_products(
+        self,
+        quantities_by_product: dict[int, Decimal],
+        on: date,
+        unit_prices_by_product: dict[int, Decimal] | None = None,
+    ) -> dict[int, ProductDiscount]:
+        if not quantities_by_product:
+            return {}
+        stmt = (
+            select(ProductDiscount)
+            .where(
+                ProductDiscount.product_id.in_(list(quantities_by_product.keys())),
+                ProductDiscount.is_active.is_(True),
+            )
+            .order_by(ProductDiscount.product_id, ProductDiscount.start_date.desc(), ProductDiscount.created_at.desc(), ProductDiscount.id.desc())
+        )
+        eligible_by_product: dict[int, list[ProductDiscount]] = {}
+        for discount in (await self.db.execute(stmt)).scalars().all():
+            product_id = discount.product_id
+            qty = quantities_by_product.get(product_id, Decimal("0"))
+            if self._is_eligible(discount, qty, on):
+                eligible_by_product.setdefault(product_id, []).append(discount)
+        selected: dict[int, ProductDiscount] = {}
+        unit_prices_by_product = unit_prices_by_product or {}
+        for product_id, discounts in eligible_by_product.items():
+            price = Decimal(str(unit_prices_by_product.get(product_id, 0)))
+            if price <= 0:
+                selected[product_id] = discounts[0]
+                continue
+            selected[product_id] = sorted(
+                discounts,
+                key=lambda discount: (
+                    self._discount_savings(discount, quantities_by_product[product_id], price),
+                    discount.start_date or date.min,
+                    discount.created_at or datetime.min,
+                    discount.id or 0,
+                ),
+                reverse=True,
+            )[0]
+        return selected
 
 
 class DamagedInventoryRepository(BaseRepository[DamagedInventory]):
@@ -251,8 +352,62 @@ class OrderRepository(BaseRepository[Order]):
     def __init__(self, db: AsyncSession):
         super().__init__(Order, db)
 
+    async def active_draft_for_staff(
+        self,
+        business_profile_id: int,
+        outlet_id: int,
+        staff_id: int,
+        for_update: bool = False,
+        include_items: bool = False,
+    ) -> Optional[Order]:
+        stmt = (
+            select(Order)
+            .where(
+                Order.business_profile_id == business_profile_id,
+                Order.outlet_id == outlet_id,
+                Order.staff_id == staff_id,
+                Order.status == "Draft",
+            )
+            .order_by(Order.updated_at.desc(), Order.id.desc())
+            .limit(1)
+        )
+        if include_items:
+            stmt = stmt.options(selectinload(Order.items))
+        if for_update:
+            stmt = stmt.with_for_update()
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def expired_drafts(
+        self,
+        cutoff: datetime,
+        limit: int,
+        business_profile_id: int | None = None,
+        outlet_id: int | None = None,
+        staff_id: int | None = None,
+        for_update: bool = False,
+    ) -> Sequence[Order]:
+        stmt = (
+            select(Order)
+            .where(
+                Order.status == "Draft",
+                Order.expires_at.is_not(None),
+                Order.expires_at <= cutoff,
+            )
+            .order_by(Order.expires_at, Order.id)
+            .limit(limit)
+        )
+        if business_profile_id is not None:
+            stmt = stmt.where(Order.business_profile_id == business_profile_id)
+        if outlet_id is not None:
+            stmt = stmt.where(Order.outlet_id == outlet_id)
+        if staff_id is not None:
+            stmt = stmt.where(Order.staff_id == staff_id)
+        if for_update:
+            stmt = stmt.with_for_update(skip_locked=True)
+        return (await self.db.execute(stmt)).scalars().all()
+
     async def get_with_items(self, order_id: int, for_update: bool = False) -> Optional[Order]:
-        stmt = select(Order).where(Order.id == order_id)
+        stmt = select(Order).options(selectinload(Order.items)).where(Order.id == order_id)
         if for_update:
             stmt = stmt.with_for_update()
         return (await self.db.execute(stmt)).scalar_one_or_none()
@@ -265,6 +420,37 @@ class OrderItemRepository(BaseRepository[OrderItem]):
     async def list_for_order(self, order_id: int) -> Sequence[OrderItem]:
         stmt = select(OrderItem).where(OrderItem.order_id == order_id)
         return (await self.db.execute(stmt)).scalars().all()
+
+    async def get_for_order_product(
+        self,
+        order_id: int,
+        product_id: int,
+        for_update: bool = False,
+    ) -> Optional[OrderItem]:
+        stmt = (
+            select(OrderItem)
+            .where(OrderItem.order_id == order_id, OrderItem.product_id == product_id)
+            .order_by(OrderItem.id)
+            .limit(1)
+        )
+        if for_update:
+            stmt = stmt.with_for_update()
+        return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def quantity_for_product(
+        self,
+        order_id: int,
+        product_id: int,
+        exclude_item_id: int | None = None,
+    ) -> Decimal:
+        stmt = select(func.coalesce(func.sum(OrderItem.quantity), 0)).where(
+            OrderItem.order_id == order_id,
+            OrderItem.product_id == product_id,
+        )
+        if exclude_item_id is not None:
+            stmt = stmt.where(OrderItem.id != exclude_item_id)
+        value = (await self.db.execute(stmt)).scalar_one()
+        return Decimal(str(value or 0))
 
 
 class InvoiceRepository(BaseRepository[Invoice]):
@@ -404,8 +590,10 @@ class PaymentRepository(BaseRepository[Payment]):
         end_date: date | None = None,
     ) -> list[dict]:
         stmt = (
-            select(Payment.method, func.sum(Payment.amount))
-            .where(Payment.direction == "in")
+            select(
+                Payment.method,
+                func.sum(case((Payment.direction == "out", -Payment.amount), else_=Payment.amount)),
+            )
             .group_by(Payment.method)
         )
         if business_profile_id is not None:
@@ -421,6 +609,50 @@ class PaymentRepository(BaseRepository[Payment]):
 class ReturnRepository(BaseRepository[Return]):
     def __init__(self, db: AsyncSession):
         super().__init__(Return, db)
+
+    async def get(self, id_: int) -> Optional[Return]:
+        stmt = (
+            select(Return)
+            .options(selectinload(Return.items), selectinload(Return.evidence))
+            .where(Return.id == id_)
+        )
+        result = await self.db.execute(stmt)
+        return result.scalar_one_or_none()
+
+    async def get_by(self, **filters) -> Optional[Return]:
+        stmt = (
+            select(Return)
+            .options(selectinload(Return.items), selectinload(Return.evidence))
+            .filter_by(**filters)
+            .limit(1)
+        )
+        result = await self.db.execute(stmt)
+        return result.scalar_one_or_none()
+
+    async def list(
+        self,
+        *,
+        skip: int = 0,
+        limit: int = 50,
+        order_by=None,
+        staff_ids: Sequence[int] | None = None,
+        **filters,
+    ) -> Sequence[Return]:
+        stmt = (
+            select(Return)
+            .options(selectinload(Return.items), selectinload(Return.evidence))
+            .filter_by(**filters)
+        )
+        if staff_ids is not None:
+            if not staff_ids:
+                return []
+            stmt = stmt.where(Return.staff_id.in_(staff_ids))
+        if order_by is not None:
+            stmt = stmt.order_by(order_by)
+        else:
+            stmt = stmt.order_by(Return.id.desc())
+        result = await self.db.execute(stmt.offset(skip).limit(limit))
+        return result.scalars().all()
 
     async def get_by_number(self, return_number: str) -> Optional[Return]:
         return await self.get_by(return_number=return_number)

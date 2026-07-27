@@ -1,10 +1,20 @@
 """FastAPI application entry point."""
+import sys
+from pathlib import Path
+
 from fastapi import FastAPI, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.httpsredirect import HTTPSRedirectMiddleware
+from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+# Local monorepo runs start from POS-Backend, while Docker runs from /app.
+# Add the repo root only when the sibling shared_domain package exists.
+_repo_root = Path(__file__).resolve().parents[2]
+if (_repo_root / "shared_domain").is_dir() and str(_repo_root) not in sys.path:
+    sys.path.insert(0, str(_repo_root))
 
 from app.api.v1.router import api_router
 from app.core.config import settings
@@ -38,7 +48,7 @@ def create_app(database_initializer=None) -> FastAPI:
         version=settings.APP_VERSION,
         docs_url="/docs",
         redoc_url="/redoc",
-        openapi_url=f"{settings.API_V1_PREFIX}/openapi.json",
+        openapi_url="/openapi.json",
         lifespan=create_lifespan(database_initializer),
     )
 
@@ -53,11 +63,7 @@ def create_app(database_initializer=None) -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
-        allow_origin_regex=(
-            None
-            if settings.is_production
-            else r"https?://(localhost|127\.0\.0\.1|0\.0\.0\.0|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[0-1])\.\d+\.\d+)(:\d+)?"
-        ),
+        allow_origin_regex=None,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -113,7 +119,16 @@ def create_app(database_initializer=None) -> FastAPI:
             )
         return Response("\n".join(lines) + "\n", media_type="text/plain; version=0.0.4")
 
+    @app.get(f"{settings.API_V1_PREFIX}/openapi.json", include_in_schema=False)
+    async def api_v1_openapi():
+        return app.openapi()
+
     app.include_router(api_router, prefix=settings.API_V1_PREFIX)
+    app.mount(
+        "/media",
+        StaticFiles(directory=settings.UPLOAD_DIR, check_dir=False),
+        name="media",
+    )
     return app
 
 

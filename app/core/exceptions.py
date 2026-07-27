@@ -12,6 +12,8 @@ logger = logging.getLogger("pos_api.errors")
 
 
 def _json_safe(value: Any) -> Any:
+    if isinstance(value, BaseException):
+        return str(value)
     if isinstance(value, bytes):
         return value.decode("utf-8", errors="replace")
     if isinstance(value, dict):
@@ -30,11 +32,17 @@ class AppError(Exception):
     detail = "Bad request"
     code = "BAD_REQUEST"
 
-    def __init__(self, detail: str | None = None, code: str | None = None):
+    def __init__(
+        self,
+        detail: str | None = None,
+        code: str | None = None,
+        details: dict[str, Any] | list[Any] | None = None,
+    ):
         if detail:
             self.detail = detail
         if code:
             self.code = code
+        self.details = details
         super().__init__(self.detail)
 
 
@@ -100,6 +108,7 @@ async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
             message=exc.detail,
             error=exc.__class__.__name__,
             code=exc.code,
+            details=exc.details,
         ),
     )
 

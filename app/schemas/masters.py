@@ -134,6 +134,15 @@ class StaffStatusUpdate(BaseModel):
     is_active: bool
 
 
+class StaffPasswordReset(BaseModel):
+    new_password: str = Field(min_length=8, max_length=64)
+
+    @field_validator("new_password")
+    @classmethod
+    def validate_new_password(cls, value):
+        return StaffCreate.validate_password(value)
+
+
 class StaffReport(BaseModel):
     staff_id: int
     full_name: str
@@ -234,7 +243,13 @@ class ProductOut(ORMModel):
     gst_rate: Decimal
     qty_bought: Decimal
     qty_sold: Decimal
+    qty_returned: Decimal = Decimal("0")
+    stock_cached: Decimal = Decimal("0")
     damaged_qty: Decimal
+    returned_damaged_qty: Decimal = Decimal("0")
+    expired_qty: Decimal = Decimal("0")
+    quarantine_qty: Decimal = Decimal("0")
+    reserved_qty: Decimal = Decimal("0")
     reorder_level: Decimal
     is_active: bool
 

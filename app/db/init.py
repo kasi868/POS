@@ -157,11 +157,91 @@ class DatabaseInitializer:
             """,
             """
             ALTER TABLE products
+            ADD COLUMN IF NOT EXISTS expired_qty NUMERIC(12, 3) NOT NULL DEFAULT 0
+            """,
+            """
+            ALTER TABLE products
+            ADD COLUMN IF NOT EXISTS quarantine_qty NUMERIC(12, 3) NOT NULL DEFAULT 0
+            """,
+            """
+            ALTER TABLE products
+            ADD COLUMN IF NOT EXISTS reserved_qty NUMERIC(12, 3) NOT NULL DEFAULT 0
+            """,
+            """
+            ALTER TABLE products
+            ADD COLUMN IF NOT EXISTS qty_returned NUMERIC(12, 3) NOT NULL DEFAULT 0
+            """,
+            """
+            ALTER TABLE products
             ADD COLUMN IF NOT EXISTS stock_cached NUMERIC(14, 3) NOT NULL DEFAULT 0
             """,
             """
             ALTER TABLE orders
             ADD COLUMN IF NOT EXISTS staff_id INTEGER REFERENCES staff(id)
+            """,
+            """
+            ALTER TABLE notification_outbox
+            ADD COLUMN IF NOT EXISTS public_url VARCHAR(500)
+            """,
+            """
+            ALTER TABLE notification_outbox
+                ADD COLUMN IF NOT EXISTS parent_outbox_id INTEGER NULL REFERENCES notification_outbox(id) ON DELETE SET NULL,
+                ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(180),
+                ADD COLUMN IF NOT EXISTS event_type VARCHAR(80),
+                ADD COLUMN IF NOT EXISTS aggregate_type VARCHAR(80),
+                ADD COLUMN IF NOT EXISTS aggregate_id VARCHAR(80),
+                ADD COLUMN IF NOT EXISTS payload JSONB DEFAULT '{}'::jsonb,
+                ADD COLUMN IF NOT EXISTS max_attempts INTEGER DEFAULT 6,
+                ADD COLUMN IF NOT EXISTS provider_response JSONB NULL,
+                ADD COLUMN IF NOT EXISTS dead_lettered_at TIMESTAMPTZ NULL,
+                ADD COLUMN IF NOT EXISTS locked_at TIMESTAMPTZ NULL,
+                ADD COLUMN IF NOT EXISTS lock_owner VARCHAR(120) NULL,
+                ADD COLUMN IF NOT EXISTS sent_at TIMESTAMPTZ NULL
+            """,
+            """
+            UPDATE notification_outbox
+            SET
+                idempotency_key = COALESCE(NULLIF(idempotency_key, ''), 'legacy-pos-notification-' || id::text),
+                event_type = COALESCE(NULLIF(event_type, ''), 'invoice_notification'),
+                aggregate_type = COALESCE(NULLIF(aggregate_type, ''), 'invoice'),
+                aggregate_id = COALESCE(NULLIF(aggregate_id, ''), COALESCE(invoice_id::text, id::text)),
+                payload = COALESCE(payload, '{}'::jsonb),
+                max_attempts = GREATEST(COALESCE(max_attempts, 6), 6)
+            """,
+            """
+            ALTER TABLE notification_outbox
+                ALTER COLUMN idempotency_key SET NOT NULL,
+                ALTER COLUMN event_type SET NOT NULL,
+                ALTER COLUMN aggregate_type SET NOT NULL,
+                ALTER COLUMN aggregate_id SET NOT NULL,
+                ALTER COLUMN payload SET NOT NULL,
+                ALTER COLUMN max_attempts SET NOT NULL
+            """,
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_notification_outbox_idempotency_key
+            ON notification_outbox (idempotency_key)
+            """,
+            """
+            ALTER TABLE notification_history
+                ADD COLUMN IF NOT EXISTS event_type VARCHAR(80),
+                ADD COLUMN IF NOT EXISTS aggregate_type VARCHAR(80),
+                ADD COLUMN IF NOT EXISTS aggregate_id VARCHAR(80),
+                ADD COLUMN IF NOT EXISTS channel_summary JSONB DEFAULT '{}'::jsonb
+            """,
+            """
+            UPDATE notification_history
+            SET
+                event_type = COALESCE(NULLIF(event_type, ''), 'invoice_notification'),
+                aggregate_type = COALESCE(NULLIF(aggregate_type, ''), 'invoice'),
+                aggregate_id = COALESCE(NULLIF(aggregate_id, ''), COALESCE(invoice_id::text, id::text)),
+                channel_summary = COALESCE(channel_summary, '{}'::jsonb)
+            """,
+            """
+            ALTER TABLE notification_history
+                ALTER COLUMN event_type SET NOT NULL,
+                ALTER COLUMN aggregate_type SET NOT NULL,
+                ALTER COLUMN aggregate_id SET NOT NULL,
+                ALTER COLUMN channel_summary SET NOT NULL
             """,
             """
             ALTER TABLE invoices
@@ -170,6 +250,10 @@ class DatabaseInitializer:
             """
             ALTER TABLE invoices
             ADD COLUMN IF NOT EXISTS payment_method VARCHAR(30)
+            """,
+            """
+            ALTER TABLE returns
+            ADD COLUMN IF NOT EXISTS refund_status VARCHAR(30) NOT NULL DEFAULT 'pending'
             """,
             """
             CREATE INDEX IF NOT EXISTS ix_products_business_barcode
@@ -208,7 +292,19 @@ class DatabaseInitializer:
             ALTER TABLE inventory_ledger
                 ADD COLUMN IF NOT EXISTS idempotency_key TEXT,
                 ADD COLUMN IF NOT EXISTS user_id VARCHAR(80),
-                ADD COLUMN IF NOT EXISTS source VARCHAR(40)
+                ADD COLUMN IF NOT EXISTS source VARCHAR(40),
+                ADD COLUMN IF NOT EXISTS old_stock NUMERIC(14, 3),
+                ADD COLUMN IF NOT EXISTS new_stock NUMERIC(14, 3),
+                ADD COLUMN IF NOT EXISTS reason VARCHAR(80)
+            """,
+            """
+            DO $$
+            BEGIN
+                IF EXISTS (SELECT 1 FROM pg_type WHERE typname = 'inventory_ledger_type') THEN
+                    ALTER TYPE inventory_ledger_type ADD VALUE IF NOT EXISTS 'EXPIRED';
+                    ALTER TYPE inventory_ledger_type ADD VALUE IF NOT EXISTS 'QUARANTINE';
+                END IF;
+            END $$
             """,
             """
             ALTER TABLE inventory_ledger
@@ -227,6 +323,10 @@ class DatabaseInitializer:
             """
             CREATE INDEX IF NOT EXISTS ix_inventory_ledger_source
             ON inventory_ledger (source)
+            """,
+            """
+            CREATE INDEX IF NOT EXISTS ix_inventory_ledger_reason
+            ON inventory_ledger (reason)
             """,
             """
             CREATE INDEX IF NOT EXISTS ix_inventory_ledger_product_id
@@ -262,7 +362,7 @@ class DatabaseInitializer:
             """,
             """
             UPDATE products
-            SET stock_cached = COALESCE(stock_totals.stock, 0)
+            SET stock_cached = GREATEST(COALESCE(stock_totals.stock, 0), 0)
             FROM (
                 SELECT product_id, COALESCE(SUM(quantity), 0) AS stock
                 FROM inventory_ledger
@@ -274,11 +374,17 @@ class DatabaseInitializer:
             UPDATE products
             SET stock_cached = 0
             WHERE id NOT IN (SELECT DISTINCT product_id FROM inventory_ledger)
+            OR stock_cached < 0
             """,
         ]
 
         for statement in statements:
-            await connection.execute(text(statement))
+            operation = " ".join(statement.strip().split())[:160]
+            try:
+                await connection.execute(text(statement))
+            except SQLAlchemyError:
+                logger.exception("ERP compatibility statement failed: %s", operation)
+                raise
         logger.info("ERP compatibility columns verified")
 
     def _verify_metadata_populated(self) -> None:

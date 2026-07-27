@@ -28,6 +28,7 @@ class BusinessProfile(Base, TimestampMixin):
     logo_text: Mapped[str] = mapped_column(String(20), nullable=False, default="ERP")
     logo_url: Mapped[Optional[str]] = mapped_column(String(255))
     logo_path: Mapped[Optional[str]] = mapped_column(String(255))
+    invoice_company_name: Mapped[Optional[str]] = mapped_column(String(200))
     owner_name: Mapped[str] = mapped_column(String(120), nullable=False)
     mobile: Mapped[str] = mapped_column(String(30), nullable=False)
     email: Mapped[str] = mapped_column(String(150), nullable=False)
@@ -113,3 +114,20 @@ class Staff(Base, TimestampMixin):
     last_login_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
     manager: Mapped[Optional["Staff"]] = relationship(remote_side=[id])
+
+
+class Terminal(Base, TimestampMixin):
+    __tablename__ = "pos_terminals"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    business_profile_id: Mapped[int] = mapped_column(
+        ForeignKey("business_profiles.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    outlet_id: Mapped[int] = mapped_column(
+        ForeignKey("outlets.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    terminal_id: Mapped[str] = mapped_column(String(120), nullable=False, unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(180), nullable=False)
+    secret_hash: Mapped[Optional[str]] = mapped_column(String(255))
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    last_seen_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), index=True)

@@ -45,24 +45,48 @@ def retry_on_deadlock(max_retries: int = 3):
 
 
 class AuditService:
-    def __init__(self, db: AsyncSession, business_profile_id: int | None = None):
+    def __init__(
+        self,
+        db: AsyncSession,
+        business_profile_id: int | None = None,
+        *,
+        staff_id: int | None = None,
+        outlet_id: int | None = None,
+        terminal_id: str | None = None,
+    ):
         self.db = db
         self.business_profile_id = business_profile_id
+        self.staff_id = staff_id
+        self.outlet_id = outlet_id
+        self.terminal_id = terminal_id
 
     async def log(
-        self, action: str, entity_type: str, entity_id: Any, details: dict | None = None
+        self,
+        action: str,
+        entity_type: str,
+        entity_id: Any,
+        details: dict | None = None,
+        *,
+        severity: str = "info",
+        flush: bool = True,
     ) -> None:
         details = details or {}
         business_profile_id = self.business_profile_id or details.get("business_profile_id")
         entry = AuditLog(
             business_profile_id=business_profile_id,
+            outlet_id=details.get("outlet_id", self.outlet_id),
+            staff_id=details.get("staff_id", self.staff_id),
+            terminal_id=details.get("terminal_id", self.terminal_id),
+            severity=severity,
             action=action,
             entity_type=entity_type,
             entity_id=str(entity_id),
             details=json.dumps(details) if details else None,
+            details_json=details or None,
         )
         self.db.add(entry)
-        await self.db.flush()
+        if flush:
+            await self.db.flush()
 
 
 class NumberService:

@@ -1,0 +1,10 @@
+2026-07-15 20:40:05,093 INFO [pos_api.db] [request_id=-] SQLAlchemy metadata loaded with 25 tables
+2026-07-15 20:40:10,293 INFO [pos_api.db] [request_id=-] Database connected
+2026-07-15 20:40:11,428 INFO [pos_api.db] [request_id=-] Existing tables detected: 30
+2026-07-15 20:40:31,532 INFO [pos_api.db] [request_id=-] ERP compatibility columns verified
+2026-07-15 20:40:32,458 INFO [pos_api.db] [request_id=-] Tables created or verified with checkfirst=True
+2026-07-15 20:40:40,522 INFO [pos_api.db] [request_id=-] Database verification completed: 25 tables, 39 expected indexes, 65 foreign keys
+2026-07-15 20:40:40,528 INFO [pos_api.db] [request_id=-] Database initialization completed
+2026-07-15 20:40:40,528 INFO [pos_api.notifications] [request_id=-] event=notification_worker_started
+2026-07-15 20:40:42,351 INFO [pos_api.request] [request_id=59e96849-f850-4df6-b959-6c6bf985246e] GET /openapi.json -> 200 173.66ms
+INFO:     127.0.0.1:63650 - "GET /openapi.json HTTP/1.1" 200 OK

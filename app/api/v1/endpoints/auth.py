@@ -26,9 +26,11 @@ from app.schemas.common import (
     LoginRequest,
     LogoutRequest,
     Message,
+    RefreshRequest,
     Token,
 )
 from app.schemas.masters import StaffOut
+from app.services.common import AuditService
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -76,18 +78,29 @@ async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)):
     clear_login_failures(employee_code)
     staff.last_login_at = datetime.now(timezone.utc)
     await db.flush()
+    await AuditService(
+        db,
+        staff.business_profile_id,
+        staff_id=staff.id,
+        outlet_id=staff.outlet_id,
+    ).log(
+        "cashier_login",
+        "staff",
+        staff.id,
+        {"employee_code": staff.employee_code, "role": staff.role},
+    )
     return _issue(staff)
 
 
 @router.post("/refresh", response_model=Token)
-async def refresh(refresh_token: str, db: AsyncSession = Depends(get_db)):
-    payload = decode_token(refresh_token)
-    if not payload or payload.get("type") != "refresh":
+async def refresh(payload: RefreshRequest, db: AsyncSession = Depends(get_db)):
+    token_payload = decode_token(payload.refresh_token)
+    if not token_payload or token_payload.get("type") != "refresh":
         raise UnauthorizedError("Invalid refresh token")
-    if is_token_revoked(payload.get("jti")):
+    if is_token_revoked(token_payload.get("jti")):
         raise UnauthorizedError("Refresh token has been revoked")
-    revoke_token(payload.get("jti"), _token_expires_at(payload))
-    staff = await StaffRepository(db).get(int(payload["sub"]))
+    revoke_token(token_payload.get("jti"), _token_expires_at(token_payload))
+    staff = await StaffRepository(db).get(int(token_payload["sub"]))
     if not staff or not staff.is_active:
         raise UnauthorizedError("Account not found or inactive")
     return _issue(staff)

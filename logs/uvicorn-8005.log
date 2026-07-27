@@ -1,0 +1,71 @@
+2026-07-15 22:03:58,286 INFO [pos_api.db] [request_id=-] SQLAlchemy metadata loaded with 25 tables
+2026-07-15 22:04:03,576 INFO [pos_api.db] [request_id=-] Database connected
+2026-07-15 22:04:04,717 INFO [pos_api.db] [request_id=-] Existing tables detected: 30
+2026-07-15 22:04:25,216 INFO [pos_api.db] [request_id=-] ERP compatibility columns verified
+2026-07-15 22:04:26,188 INFO [pos_api.db] [request_id=-] Tables created or verified with checkfirst=True
+2026-07-15 22:04:34,314 INFO [pos_api.db] [request_id=-] Database verification completed: 25 tables, 39 expected indexes, 65 foreign keys
+2026-07-15 22:04:34,327 INFO [pos_api.db] [request_id=-] Database initialization completed
+2026-07-15 22:04:34,327 INFO [pos_api.notifications] [request_id=-] event=notification_worker_started
+2026-07-15 22:05:19,973 INFO [pos_api.request] [request_id=f308ddaf-409f-47e6-b294-d02bfa1aa201] GET /docs -> 200 0.87ms
+INFO:     192.168.29.189:57187 - "GET /docs HTTP/1.1" 200 OK
+2026-07-15 22:08:43,440 INFO [pos_api.request] [request_id=ad2591f3-088f-4273-ad12-baf2151be026] GET /api/v1/auth/me -> 200 1577.72ms
+INFO:     192.168.29.189:49166 - "GET /api/v1/auth/me HTTP/1.1" 200 OK
+2026-07-15 22:08:43,450 INFO [pos_api.request] [request_id=daefa53a-29d6-48ed-ac00-f82a068d970e] GET /api/v1/auth/me -> 200 1.01ms
+INFO:     192.168.29.189:49166 - "GET /api/v1/auth/me HTTP/1.1" 200 OK
+2026-07-15 22:08:47,321 INFO [pos_api.request] [request_id=9b42e1f2-5349-4f45-bfd9-7d1a0ce42dde] POST /api/v1/pos/cart -> 201 3842.50ms
+INFO:     192.168.29.189:49166 - "POST /api/v1/pos/cart HTTP/1.1" 201 Created
+INFO:     192.168.29.189:49166 - "OPTIONS /api/v1/pos/cart/192/totals?inter_state=false HTTP/1.1" 200 OK
+2026-07-15 22:08:47,420 INFO [pos_api.request] [request_id=1512e350-acf0-4a4a-a29e-27f11754ce80] GET /api/v1/settings/invoice-branding -> 200 3935.79ms
+INFO:     192.168.29.189:58330 - "GET /api/v1/settings/invoice-branding HTTP/1.1" 200 OK
+2026-07-15 22:08:49,012 INFO [pos_api.request] [request_id=273c00b6-2cf6-418e-beba-043da7a1f489] GET /api/v1/settings/invoice-branding -> 200 1592.22ms
+INFO:     192.168.29.189:58330 - "GET /api/v1/settings/invoice-branding HTTP/1.1" 200 OK
+2026-07-15 22:08:49,140 INFO [pos_api.request] [request_id=b9a03830-f6a7-4264-9b2b-72c05e717a47] GET /api/v1/pos/cart/192/totals -> 200 1805.25ms
+INFO:     192.168.29.189:49166 - "GET /api/v1/pos/cart/192/totals?inter_state=false HTTP/1.1" 200 OK
+INFO:     192.168.29.189:54093 - "OPTIONS /api/v1/invoices?limit=50 HTTP/1.1" 200 OK
+INFO:     192.168.29.189:64333 - "OPTIONS /api/v1/invoices?limit=50 HTTP/1.1" 200 OK
+INFO:     192.168.29.189:54093 - "OPTIONS /api/v1/products?limit=100 HTTP/1.1" 200 OK
+2026-07-15 22:09:08,781 INFO [pos_api.request] [request_id=dcf48f52-f248-4fb2-a03f-148cf82ab289] GET /api/v1/settings/invoice-branding -> 200 1368.65ms
+INFO:     192.168.29.189:53567 - "GET /api/v1/settings/invoice-branding HTTP/1.1" 200 OK
+2026-07-15 22:09:09,460 INFO [pos_api.request] [request_id=24d65d0a-af39-42d6-8f86-b0630ae62ec7] GET /api/v1/invoices -> 200 2049.21ms
+INFO:     192.168.29.189:64333 - "GET /api/v1/invoices?limit=50 HTTP/1.1" 200 OK
+2026-07-15 22:09:09,793 INFO [pos_api.request] [request_id=96ccd95e-1928-43d4-b6aa-d33835eaeb42] GET /api/v1/products -> 200 1594.02ms
+INFO:     192.168.29.189:54093 - "GET /api/v1/products?limit=100 HTTP/1.1" 200 OK
+2026-07-15 22:09:10,150 INFO [pos_api.request] [request_id=f3a77fc9-ec0b-4ddf-a9a5-ac32d09a5ea9] GET /api/v1/settings/invoice-branding -> 200 1363.33ms
+INFO:     192.168.29.189:53567 - "GET /api/v1/settings/invoice-branding HTTP/1.1" 200 OK
+2026-07-15 22:09:11,050 INFO [pos_api.request] [request_id=89d49912-12b1-424b-bcd9-ff98512cb023] GET /api/v1/invoices -> 200 1585.28ms
+INFO:     192.168.29.189:64333 - "GET /api/v1/invoices?limit=50 HTTP/1.1" 200 OK
+2026-07-15 22:09:11,154 INFO [pos_api.request] [request_id=57113fdd-deaf-4132-a4df-8fbb60db8fe1] GET /api/v1/products -> 200 1351.03ms
+INFO:     192.168.29.189:54093 - "GET /api/v1/products?limit=100 HTTP/1.1" 200 OK
+2026-07-15 22:09:31,414 INFO [pos_api.request] [request_id=ae302990-256f-4f6f-9b3b-b45fcad745a3] GET /api/v1/settings/invoice-branding -> 200 2030.84ms
+INFO:     192.168.29.189:51299 - "GET /api/v1/settings/invoice-branding HTTP/1.1" 200 OK
+2026-07-15 22:09:33,224 INFO [pos_api.request] [request_id=d75054d6-660c-48d8-939f-360e0d87789e] GET /api/v1/settings/invoice-branding -> 200 1794.33ms
+INFO:     192.168.29.189:51299 - "GET /api/v1/settings/invoice-branding HTTP/1.1" 200 OK
+2026-07-15 22:09:33,252 INFO [pos_api.request] [request_id=10ab4631-e7b1-4a4c-bf65-4d27c4834991] POST /api/v1/pos/cart -> 201 3869.53ms
+INFO:     192.168.29.189:64353 - "POST /api/v1/pos/cart HTTP/1.1" 201 Created
+INFO:     192.168.29.189:64353 - "OPTIONS /api/v1/pos/cart/193/totals?inter_state=false HTTP/1.1" 200 OK
+2026-07-15 22:09:35,307 INFO [pos_api.request] [request_id=89b22a5b-2022-47ba-a458-f65558055f7c] GET /api/v1/pos/cart/193/totals -> 200 2051.50ms
+INFO:     192.168.29.189:64353 - "GET /api/v1/pos/cart/193/totals?inter_state=false HTTP/1.1" 200 OK
+INFO:     192.168.29.189:64353 - "OPTIONS /api/v1/pos/cart/193/scan HTTP/1.1" 200 OK
+2026-07-15 22:09:43,673 INFO [pos_api.request] [request_id=e08c83b4-a6cc-4c39-8e61-a98b44acda5b] POST /api/v1/pos/cart/193/scan -> 200 4276.13ms
+INFO:     192.168.29.189:64353 - "POST /api/v1/pos/cart/193/scan HTTP/1.1" 200 OK
+2026-07-15 22:09:46,848 INFO [pos_api.request] [request_id=22d4c0e3-dcb4-4ee9-af13-87e3f19f0d98] GET /api/v1/pos/cart/193/totals -> 200 3163.95ms
+INFO:     192.168.29.189:64353 - "GET /api/v1/pos/cart/193/totals?inter_state=false HTTP/1.1" 200 OK
+INFO:     192.168.29.189:58786 - "OPTIONS /api/v1/customers/phone/9375556666 HTTP/1.1" 200 OK
+2026-07-15 22:09:56,120 INFO [pos_api.request] [request_id=18aa2e19-9a0c-4e94-86b8-059c1533a4d4] GET /api/v1/customers/phone/9375556666 -> 200 1590.78ms
+INFO:     192.168.29.189:58786 - "GET /api/v1/customers/phone/9375556666 HTTP/1.1" 200 OK
+INFO:     192.168.29.189:58786 - "OPTIONS /api/v1/pos/cart/193/customer HTTP/1.1" 200 OK
+2026-07-15 22:09:58,630 INFO [pos_api.request] [request_id=d5ebc9c9-2c41-4cc8-941e-0db67d9937db] PATCH /api/v1/pos/cart/193/customer -> 200 2483.55ms
+INFO:     192.168.29.189:58786 - "PATCH /api/v1/pos/cart/193/customer HTTP/1.1" 200 OK
+INFO:     192.168.29.189:58786 - "OPTIONS /api/v1/pos/cart/193/checkout HTTP/1.1" 200 OK
+2026-07-15 22:10:11,885 INFO [pos_api.inventory] [request_id=eaef9c65-2914-4486-879a-fafd2547f246] event=inventory_update product_id=59 change=-1.000 new_stock=47.000 source=POS reference_type=invoice reference_id=130 idempotency_key=POS:CHECKOUT:193:161:59:SALE
+2026-07-15 22:10:17,382 INFO [pos_api.notifications] [request_id=eaef9c65-2914-4486-879a-fafd2547f246] event=invoice_notifications_queued invoice_id=130 business_profile_id=6 sms=queued whatsapp=skipped
+2026-07-15 22:10:18,521 INFO [pos_api.request] [request_id=eaef9c65-2914-4486-879a-fafd2547f246] POST /api/v1/pos/cart/193/checkout -> 200 15993.16ms
+INFO:     192.168.29.189:58786 - "POST /api/v1/pos/cart/193/checkout HTTP/1.1" 200 OK
+2026-07-15 22:11:17,509 INFO [pos_api.request] [request_id=0f8db101-bda1-42e4-902f-552a1cde82a6] GET /api/v1/auth/me -> 200 1348.74ms
+INFO:     192.168.29.189:58791 - "GET /api/v1/auth/me HTTP/1.1" 200 OK
+2026-07-15 22:11:17,521 INFO [pos_api.request] [request_id=9f6a8fad-e964-460f-9b0f-2e45dd974f63] GET /api/v1/auth/me -> 200 1.24ms
+INFO:     192.168.29.189:58791 - "GET /api/v1/auth/me HTTP/1.1" 200 OK
+2026-07-15 22:11:20,010 INFO [pos_api.request] [request_id=f1ad2734-fe98-4a46-bd2a-1245272f600e] GET /api/v1/public/invoices/MTMwfDIwMjYtMDgtMTRUMTY6NDA6MjIuNDQzMjI0KzAwOjAwOjhlNzAxNDYwY2I0Y2MzYTRiN2YwMDIwNzUxZGZhMTNiMjc2MDNmNThmN2FkMTE2MWQyZjMzM2VjNWJhZjhmMzI -> 200 3848.84ms
+INFO:     192.168.29.189:53484 - "GET /api/v1/public/invoices/MTMwfDIwMjYtMDgtMTRUMTY6NDA6MjIuNDQzMjI0KzAwOjAwOjhlNzAxNDYwY2I0Y2MzYTRiN2YwMDIwNzUxZGZhMTNiMjc2MDNmNThmN2FkMTE2MWQyZjMzM2VjNWJhZjhmMzI HTTP/1.1" 200 OK
+2026-07-15 22:11:23,612 INFO [pos_api.request] [request_id=77a2a0a8-78ef-4fba-9928-ac71c601bb82] GET /api/v1/public/invoices/MTMwfDIwMjYtMDgtMTRUMTY6NDA6MjIuNDQzMjI0KzAwOjAwOjhlNzAxNDYwY2I0Y2MzYTRiN2YwMDIwNzUxZGZhMTNiMjc2MDNmNThmN2FkMTE2MWQyZjMzM2VjNWJhZjhmMzI -> 200 3592.03ms
+INFO:     192.168.29.189:53484 - "GET /api/v1/public/invoices/MTMwfDIwMjYtMDgtMTRUMTY6NDA6MjIuNDQzMjI0KzAwOjAwOjhlNzAxNDYwY2I0Y2MzYTRiN2YwMDIwNzUxZGZhMTNiMjc2MDNmNThmN2FkMTE2MWQyZjMzM2VjNWJhZjhmMzI HTTP/1.1" 200 OK

@@ -1,12 +1,15 @@
 """Return & reversal endpoints."""
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import CurrentUser, get_current_user, require_roles
 from app.api.pagination import PaginationParams, pagination_params
 from app.core.exceptions import NotFoundError
+from app.core.config import settings
 from app.core.roles import Role
 from app.db.session import get_db
+from app.models.org import Staff
 from app.repositories.repos import (
     InvoiceRepository,
     ProductRepository,
@@ -15,10 +18,14 @@ from app.repositories.repos import (
 from app.schemas.transactions import (
     InvoiceOut,
     ReturnCreate,
+    ReturnEvidenceOut,
+    ReturnEvidenceUploadInfo,
+    ReturnEvidenceUploadLink,
     ReturnLookup,
     ReturnOut,
     ReturnStatusUpdate,
 )
+from app.services.return_evidence import ReturnEvidenceService
 from app.services.returns import ReturnService
 from app.services.common import retry_on_deadlock
 
@@ -87,6 +94,22 @@ async def list_returns(
             staff_id=user.id,
             business_profile_id=user.business_profile_id,
         )
+    if user.role == Role.SALES_MANAGER:
+        managed_staff_ids = (
+            await db.execute(
+                select(Staff.id).where(
+                    Staff.business_profile_id == user.business_profile_id,
+                    Staff.manager_id == user.id,
+                    Staff.is_active.is_(True),
+                )
+            )
+        ).scalars().all()
+        return await repo.list(
+            skip=pagination.skip,
+            limit=pagination.limit,
+            staff_ids=list(managed_staff_ids),
+            business_profile_id=user.business_profile_id,
+        )
     return await repo.list(
         skip=pagination.skip,
         limit=pagination.limit,
@@ -99,6 +122,44 @@ async def get_return(rid: int, db: AsyncSession = Depends(get_db), user: Current
     return await ReturnService(db, user).get_visible(rid)
 
 
+@router.post("/{rid}/evidence-link", response_model=ReturnEvidenceUploadLink)
+async def create_evidence_link(
+    rid: int,
+    request: Request,
+    api_base: str | None = None,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+):
+    ret = await ReturnService(db, user).get_visible(rid)
+    token, expires_at = await ReturnEvidenceService(db).create_upload_link(
+        ret,
+        business_profile_id=user.business_profile_id,
+    )
+    return ReturnEvidenceUploadLink(
+        return_id=ret.id,
+        return_number=ret.return_number,
+        upload_url=ReturnEvidenceService.public_url(
+            token,
+            api_base=api_base,
+            frontend_base=request.headers.get("origin"),
+        ),
+        expires_at=expires_at,
+    )
+
+
+@router.get("/{rid}/evidence", response_model=list[ReturnEvidenceOut])
+async def list_evidence(
+    rid: int,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+):
+    await ReturnService(db, user).get_visible(rid)
+    return await ReturnEvidenceService(db).list_for_return(
+        rid,
+        business_profile_id=user.business_profile_id,
+    )
+
+
 @router.patch("/{rid}/status", response_model=ReturnOut)
 @retry_on_deadlock()
 async def set_status(rid: int, payload: ReturnStatusUpdate, db: AsyncSession = Depends(get_db), user: CurrentUser = Depends(BM_SM)):
@@ -109,3 +170,27 @@ async def set_status(rid: int, payload: ReturnStatusUpdate, db: AsyncSession = D
 @retry_on_deadlock()
 async def process_return(rid: int, inter_state: bool = False, db: AsyncSession = Depends(get_db), user: CurrentUser = Depends(require_roles(Role.BRANCH_MANAGER))):
     return await ReturnService(db, user).process(rid, inter_state)
+
+
+@router.get("/public/evidence/{token}", response_model=ReturnEvidenceUploadInfo)
+async def public_evidence_info(token: str, db: AsyncSession = Depends(get_db)):
+    ret, expires_at = await ReturnEvidenceService(db).get_upload_info(token)
+    return ReturnEvidenceUploadInfo(
+        return_id=ret.id,
+        return_number=ret.return_number,
+        status=ret.status,
+        expires_at=expires_at,
+        max_upload_bytes=settings.MAX_UPLOAD_BYTES,
+    )
+
+
+@router.post("/public/evidence/{token}", response_model=ReturnEvidenceOut, status_code=201)
+async def public_evidence_upload(
+    token: str,
+    file: UploadFile = File(...),
+    note: str | None = Form(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    evidence = await ReturnEvidenceService(db).save_public_upload(token, file, note)
+    await db.commit()
+    return evidence

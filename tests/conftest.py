@@ -1,5 +1,19 @@
 """Test fixtures: in-memory SQLite, seeded data, and an httpx client."""
 from datetime import date
+import os
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///:memory:")
+os.environ.setdefault("ENVIRONMENT", "testing")
+os.environ.setdefault("TRUSTED_HOSTS", "localhost,testserver")
+os.environ.setdefault("CORS_ORIGINS", "http://localhost,http://testserver")
+os.environ.setdefault("SECRET_KEY", "test-secret-key-not-for-production-32chars")
+os.environ.setdefault("RATE_LIMIT_ENABLED", "false")
 
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
@@ -95,4 +109,12 @@ async def client(seeded):
 async def login(client, code, pw):
     r = await client.post("/api/v1/auth/login", json={"employee_code": code, "password": pw})
     assert r.status_code == 200, r.text
-    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+    headers = {"Authorization": f"Bearer {r.json()['access_token']}"}
+    if code.upper().startswith("SP"):
+        shift = await client.post(
+            "/api/v1/pos/enterprise/shifts/open",
+            headers=headers,
+            json={"opening_cash": 0, "note": "test shift"},
+        )
+        assert shift.status_code in {200, 201}, shift.text
+    return headers

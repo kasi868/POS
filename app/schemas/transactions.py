@@ -3,9 +3,10 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import List, Optional
 
-from pydantic import BaseModel, Field, computed_field
+from pydantic import BaseModel, Field, computed_field, model_validator
 
 from app.schemas.common import ORMModel
+from app.schemas.notifications import NotificationStatus
 
 
 # --------------------------- Cart / Billing ---------------------------
@@ -35,6 +36,9 @@ class CartLine(BaseModel):
     quantity: Decimal
     rate: Decimal
     discount_pct: Decimal
+    discount_type: Optional[str] = None
+    discount_value: Optional[Decimal] = None
+    discount_label: Optional[str] = None
     gst_rate: Decimal
     line_total: Decimal
 
@@ -52,17 +56,40 @@ class CartTotals(BaseModel):
 class CartView(BaseModel):
     order_id: int
     order_number: str
+    status: str = "Draft"
+    expires_at: Optional[datetime] = None
+    terminal_id: Optional[str] = None
+    lease_expires_at: Optional[datetime] = None
     lines: List[CartLine]
     totals: CartTotals
 
 
+class CheckoutPayment(BaseModel):
+    method: str = Field(min_length=1, max_length=30)
+    amount: Decimal = Field(gt=0)
+    reference_no: Optional[str] = Field(default=None, max_length=120)
+
+
 class CheckoutRequest(BaseModel):
-    payment_method: str = Field(
+    payment_method: Optional[str] = Field(
+        default=None,
         min_length=1,
         max_length=30,
-        examples=["cash", "upi", "card", "wallet"],
+        examples=["cash", "upi", "card", "wallet", "cheque", "split"],
     )
+    payments: Optional[List[CheckoutPayment]] = None
+    cash_received: Optional[Decimal] = Field(default=None, ge=0)
+    upi_reference: Optional[str] = Field(default=None, max_length=120)
+    card_reference: Optional[str] = Field(default=None, max_length=120)
+    cheque_reference: Optional[str] = Field(default=None, max_length=120)
+    allow_partial: bool = False
     inter_state: bool = False
+
+    @model_validator(mode="after")
+    def normalize_payment_method(self):
+        if not self.payments and not self.payment_method:
+            raise ValueError("payment_method is required")
+        return self
 
 
 # ----------------------------- Invoice -----------------------------
@@ -94,6 +121,7 @@ class InvoiceOut(ORMModel):
     linked_invoice_id: Optional[int]
     outlet_id: Optional[int]
     customer_id: Optional[int]
+    customer_phone: Optional[str] = None
     staff_id: Optional[int]
     party_name: str
     date: date
@@ -106,6 +134,12 @@ class InvoiceOut(ORMModel):
     payment_method: Optional[str]
     created_at: datetime
     items: List[InvoiceItemOut] = []
+    notification_status: Optional[NotificationStatus] = None
+    public_invoice_url: Optional[str] = None
+    amount_paid: Optional[Decimal] = None
+    balance_due: Optional[Decimal] = None
+    change_due: Optional[Decimal] = None
+    payments: List["PaymentOut"] = []
 
     @computed_field
     @property
@@ -205,6 +239,32 @@ class ReturnItemOut(ORMModel):
     remarks: Optional[str]
 
 
+class ReturnEvidenceOut(ORMModel):
+    id: int
+    return_id: int
+    original_name: str
+    file_url: str
+    content_type: str
+    file_size: int
+    note: Optional[str]
+    uploaded_at: datetime
+
+
+class ReturnEvidenceUploadLink(BaseModel):
+    return_id: int
+    return_number: str
+    upload_url: str
+    expires_at: datetime
+
+
+class ReturnEvidenceUploadInfo(BaseModel):
+    return_id: int
+    return_number: str
+    status: str
+    expires_at: datetime
+    max_upload_bytes: int
+
+
 class ReturnOut(ORMModel):
     id: int
     return_number: str
@@ -218,8 +278,12 @@ class ReturnOut(ORMModel):
     resolution: str
     refund_method: Optional[str]
     refund_amount: Decimal
+    refund_status: str
     status: str
+    evidence_required: bool = False
+    evidence_count: int = 0
     items: List[ReturnItemOut] = []
+    evidence: List[ReturnEvidenceOut] = []
     created_at: datetime
 
 
